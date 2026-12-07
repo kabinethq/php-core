@@ -11,6 +11,7 @@ use Kabinet\Ports\Queries;
 use Kabinet\Ports\Queue;
 use Kabinet\Ports\Records;
 use Kabinet\Ports\Relations;
+use Kabinet\Ports\Translator;
 use LogicException;
 
 /**
@@ -28,6 +29,9 @@ final class Backend
 
     /** @var array{default: string, switcher?: true, name?: string, picker?: true} the bootstrap's `theme` (`theme`) */
     private static array $theme = ['default' => 'system'];
+
+    /** The framework's translations (`translateWith`); English as written until an adapter sets them. */
+    private static ?Translator $translator = null;
 
     /** The bootstrap's `timezone` (`timezone`): moments shown in it, unless a field names its own. */
     private static ?string $timezone = null;
@@ -117,6 +121,17 @@ final class Backend
     public static function timezoneSetting(): ?string
     {
         return self::$timezone;
+    }
+
+    /** The framework's translations of the core's text, and the language of the request (the bootstrap's `locale`). */
+    public static function translateWith(Translator $translator): void
+    {
+        self::$translator = $translator;
+    }
+
+    public static function translator(): Translator
+    {
+        return self::$translator ??= new English;
     }
 
     /** The app's secret key (Laravel's `APP_KEY`, Symfony's `kernel.secret`), which `signature` keys its hashes with. */

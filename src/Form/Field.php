@@ -285,7 +285,7 @@ abstract class Field
             return null;
         }
 
-        return "The {$this->labelText()} field must be ".static::EXPECTS.'.';
+        return Backend::translator()->translate('The :attribute field must be '.static::EXPECTS.'.', ['attribute' => $this->labelText()]);
     }
 
     /** `record`: the model the field edits, or null for a field of no column, such as an action's. */

@@ -49,16 +49,17 @@ class FileUpload extends Field
     /** Why `file` can't be uploaded into the field, the first reason only; null when it can. */
     public function refusal(?UploadedFile $file): ?string
     {
+        $t = Backend::translator();
         if ($file === null || ! $file->valid) {
-            return 'The file field is required.';
+            return $t->translate('The file field is required.');
         }
         $accept = $this->props['accept'] ?? [];
         if (! in_array('.'.strtolower($file->extension()), array_map(strtolower(...), $accept), true)) {
-            return 'The file must be a file of type: '.implode(', ', $accept).'.';
+            return $t->translate('The file must be a file of type: :values.', ['values' => implode(', ', $accept)]);
         }
         $max = $this->props['max_size'];
         if ($file->size > $max) {
-            return 'The file must not be greater than '.intdiv($max, 1024).' kilobytes.';
+            return $t->translate('The file must not be greater than :max kilobytes.', ['max' => intdiv($max, 1024)]);
         }
 
         return null;

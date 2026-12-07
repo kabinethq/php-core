@@ -29,7 +29,7 @@ class ImageUpload extends FileUpload
     {
         $refusal = parent::refusal($file);
         if ($refusal === null && self::type((string) file_get_contents($file->path, length: 12)) === null) {
-            return 'The file must be an image.';
+            return Backend::translator()->translate('The file must be an image.');
         }
 
         return $refusal;

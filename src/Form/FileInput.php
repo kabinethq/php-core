@@ -46,8 +46,8 @@ class FileInput extends Field
     private function ofType(array $types): Rule
     {
         return Rule::of(fn (mixed $value) => $value instanceof UploadedFile && ! in_array(strtolower($value->extension()), $types, true)
-            ? "The {$this->labelText()} field must be a file of type: ".implode(', ', $types).'.'
-            : null);
+            ? 'The :attribute field must be a file of type: :values.'
+            : null, ['values' => implode(', ', $types)]);
     }
 
     protected function accepts(mixed $value, ?object $record): bool
@@ -58,8 +58,8 @@ class FileInput extends Field
     public function rules(?object $record, bool $required, object $user): array
     {
         $tooBig = Rule::of(fn (mixed $value) => $value instanceof UploadedFile && $value->size > $this->maxSize
-            ? "The {$this->labelText()} field must not be greater than ".intdiv($this->maxSize, 1024).' kilobytes.'
-            : null);
+            ? 'The :attribute field must not be greater than :max kilobytes.'
+            : null, ['max' => intdiv($this->maxSize, 1024)]);
 
         return [...parent::rules($record, $required, $user), $tooBig];
     }

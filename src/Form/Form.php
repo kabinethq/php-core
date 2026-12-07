@@ -328,7 +328,7 @@ final class Form
                 continue;
             }
             if (! $field->isOptionFor($value, Dependencies::of($values, $field->dependencies()), $record, $user)) {
-                $errors[$field->key] = ["The selected {$field->labelText()} is invalid."];
+                $errors[$field->key] = [Backend::translator()->translate('The selected :attribute is invalid.', ['attribute' => $field->labelText()])];
             }
         }
 

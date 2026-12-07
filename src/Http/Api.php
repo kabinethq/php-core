@@ -62,6 +62,7 @@ final class Api
             'menu' => $this->panel->menuFor($user),
             'theme' => Backend::themeSettings(),
             ...(Backend::timezoneSetting() !== null ? ['timezone' => Backend::timezoneSetting()] : []),
+            'locale' => Backend::translator()->locale(),
             // Polling stays on even with a push: a dropped socket misses what was sent meanwhile.
             'notifications' => ['poll' => 30, 'realtime' => Backend::notifications()->realtime($user)],
         ]);

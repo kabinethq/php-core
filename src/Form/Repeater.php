@@ -32,14 +32,14 @@ class Repeater extends Field
 
     public function minItems(int $min): static
     {
-        $this->rules[] = Rule::of(fn (mixed $rows) => count($rows ?? []) >= $min ? null : "The :attribute field must have at least {$min} items.");
+        $this->rules[] = Rule::of(fn (mixed $rows) => count($rows ?? []) >= $min ? null : 'The :attribute field must have at least :min items.', ['min' => $min]);
 
         return $this->prop('minItems', $min);
     }
 
     public function maxItems(int $max): static
     {
-        $this->rules[] = Rule::of(fn (mixed $rows) => count($rows ?? []) <= $max ? null : "The :attribute field must not have more than {$max} items.");
+        $this->rules[] = Rule::of(fn (mixed $rows) => count($rows ?? []) <= $max ? null : 'The :attribute field must not have more than :max items.', ['max' => $max]);
 
         return $this->prop('maxItems', $max);
     }
