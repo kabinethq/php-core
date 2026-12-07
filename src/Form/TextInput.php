@@ -9,6 +9,13 @@ class TextInput extends Field
 {
     protected const EXPECTS = 'text';
 
+    public function minLength(int $min): static
+    {
+        array_push($this->rules, Rule::string(), Rule::minLength($min));
+
+        return $this->prop('minLength', $min);
+    }
+
     public function maxLength(int $max): static
     {
         // `string` first: Rust's max_length rejects a non-string with "must be a string".

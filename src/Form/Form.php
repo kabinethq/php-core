@@ -54,7 +54,7 @@ final class Form
         return array_map(function (Field $field) use ($resource) {
             $schema = $field->schema($resource);
             if ($this->isReadonly($field)) {
-                $schema['props']['readonly'] = true;
+                $schema['props']['editable'] = false;
             }
 
             return $schema;
@@ -287,6 +287,9 @@ final class Form
         $held = array_filter($states, fn (array $state) => $state['readonly']);
         $required = array_keys(array_filter($states, fn (array $state) => $state['required']));
         $input = array_diff_key($input, $held);
+        if (! $creating) {
+            $input = array_diff_key($input, array_flip(array_map(fn (Field $field) => $field->key, array_filter($this->all, fn (Field $field) => $field->isCreateOnly()))));
+        }
 
         $changes = $this->writableIn($input);
         // Every field's, hidden ones too, as `statesOf` reads them: a parent the user can't see still decides

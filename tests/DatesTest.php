@@ -107,6 +107,16 @@ final class DatesTest extends TestCase
         $props = DateRangeFilter::make('at')->timezone('America/New_York')->schema('posts')['props'];
         $this->assertSame([true, 'America/New_York'], [$props['time'], $props['timezone']]);
 
+        // An old alias is still a zone: `listIdentifiers` lists only the current names.
+        $this->assertSame('Europe/Kiev', DateColumn::make('at')->timezone('Europe/Kiev')->schema()['props']['timezone']);
+        foreach (['+02:00', 'EET'] as $name) {
+            try {
+                DateColumn::make('at')->timezone($name);
+                $this->fail("{$name} is no zone's name");
+            } catch (\LogicException) {
+            }
+        }
+
         $this->expectExceptionMessage('Time zone `Kyiv`: expected an IANA name, such as `Europe/Kyiv` or `UTC`.');
         DateColumn::make('at')->timezone('Kyiv');
     }

@@ -33,10 +33,17 @@ final class Dates
         return self::read($value)?->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z') ?? $value;
     }
 
-    /** An IANA zone's name, checked: a moment shown or entered in it (`timezone`); the wire stays in UTC. */
+    /** An IANA zone's name, checked (an old alias too, such as `Europe/Kiev`): a moment shown or entered in it (`timezone`); the wire stays in UTC. */
     public static function zone(string $name): string
     {
-        in_array($name, DateTimeZone::listIdentifiers(), true) || throw new LogicException("Time zone `{$name}`: expected an IANA name, such as `Europe/Kyiv` or `UTC`.");
+        // Any name PHP knows, the old aliases too (`Europe/Kiev`): `listIdentifiers` holds only the current ones.
+        // An offset or an abbreviation (`+02:00`, `EET`) has no location: the client wants a zone's name.
+        try {
+            $known = (new DateTimeZone($name))->getLocation() !== false;
+        } catch (Exception) {
+            $known = false;
+        }
+        $known || throw new LogicException("Time zone `{$name}`: expected an IANA name, such as `Europe/Kyiv` or `UTC`.");
 
         return $name;
     }

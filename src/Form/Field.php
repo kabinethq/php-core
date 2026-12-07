@@ -66,6 +66,21 @@ abstract class Field
     }
 
     /**
+     * A check of the app's own, after the field's built-in ones; server-only, not in the schema. A closure takes
+     * the value and returns the failure's message (`:attribute` reads the label) or null:
+     * `->rule(fn (string $slug) => preg_match('/^[a-z0-9-]+$/', $slug) ? null : 'The :attribute may hold a-z, 0-9 and -.')`.
+     * A blank value isn't checked: that's `required`'s. With Laravel, `Kabinet\Laravel\Rules::of('alpha_dash')` takes its rules.
+     *
+     * @param  Closure(mixed): ?string|Rule  $rule
+     */
+    public function rule(Closure|Rule $rule): static
+    {
+        $this->rules[] = $rule instanceof Rule ? $rule : Rule::of($rule);
+
+        return $this;
+    }
+
+    /**
      * No other record may have this value. Server-only: not in the schema. `model` names whose column
      * it is for a form of no model, such as an action's that creates a record.
      */
@@ -88,6 +103,20 @@ abstract class Field
         $this->readonly = $readonly;
 
         return $this;
+    }
+
+    /**
+     * Writable on create, read-only after (`props.editable: "create"`): a value chosen once, such as a short link's slug
+     * that links already handed out depend on. An update's input for it is ignored, not validated.
+     */
+    public function createOnly(): static
+    {
+        return $this->prop('editable', 'create');
+    }
+
+    public function isCreateOnly(): bool
+    {
+        return ($this->props['editable'] ?? null) === 'create';
     }
 
     public function isReadonlyFor(object $user): bool
@@ -215,7 +244,7 @@ abstract class Field
     public function isPlain(): bool
     {
         return $this->visible === null && $this->readonly === null && ! $this->unique && $this->sync === null
-            && ! $this->hasDefault() && $this->dependencies() === [] && ! isset($this->props['visible_when']);
+            && ! $this->hasDefault() && $this->dependencies() === [] && ! isset($this->props['visible_when']) && ! $this->isCreateOnly();
     }
 
     /** The startup check of what only the field knows; `where` names its form in the message. */

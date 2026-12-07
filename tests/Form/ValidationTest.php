@@ -128,6 +128,26 @@ final class ValidationTest extends TestCase
         $this->assertSame(['name' => 'Desk'], $form->for($this->user)->accept(['name' => 'Desk', 'price' => -5], $this->user));
     }
 
+    public function test_min_length_and_a_rule_of_the_app_s_own(): void
+    {
+        $form = Form::make([TextInput::make('slug')->minLength(3)->rule(fn (string $slug) => str_contains($slug, ' ') ? 'The :attribute has a space.' : null)]);
+
+        $this->assertErrors(['slug' => ['The Slug field must be at least 3 characters.']], $form, ['slug' => 'ab']);
+        $this->assertErrors(['slug' => ['The Slug has a space.']], $form, ['slug' => 'a b c']);
+        $this->assertSame(['slug' => 'abc'], $form->accept(['slug' => 'abc'], $this->user));
+        $this->assertSame(3, $form->schema('links')[0]['props']['minLength']);
+    }
+
+    public function test_a_create_only_field_is_written_on_create_and_ignored_after(): void
+    {
+        $form = Form::make([TextInput::make('slug')->required()->createOnly(), TextInput::make('url')]);
+
+        $this->assertSame(['slug' => 'abc', 'url' => 'x'], $form->validateValues(['slug' => 'abc', 'url' => 'x'], null, $this->user));
+        // Not even validated: the control sends what it holds.
+        $this->assertSame(['url' => 'y'], $form->validateValues(['slug' => '', 'url' => 'y'], ['slug' => 'abc', 'url' => 'x'], $this->user));
+        $this->assertSame('create', $form->schema('links')[0]['props']['editable']);
+    }
+
     public function test_a_field_readonly_for_another_user_is_written(): void
     {
         $form = Form::make([NumberInput::make('price')->readonly(fn (object $user) => $user->id !== 7)]);

@@ -45,6 +45,12 @@ final class Rule
         return new self(fn (string $value) => mb_strlen($value) <= $max ? null : 'The :attribute field must not be greater than :max characters.', params: ['max' => $max]);
     }
 
+    /** For text: `string` comes first. */
+    public static function minLength(int $min): self
+    {
+        return new self(fn (string $value) => mb_strlen($value) >= $min ? null : 'The :attribute field must be at least :min characters.', params: ['min' => $min]);
+    }
+
     /** A number or a numeric string: a JSON type check comes after the rules. */
     public static function numeric(): self
     {

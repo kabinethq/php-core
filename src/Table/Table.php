@@ -436,6 +436,9 @@ final class Table
             if ($field !== null && ! in_array($field, $fields, true)) {
                 throw new LogicException("{$where} column `{$column->key}`: edit names unknown field `{$field}`.");
             }
+            if ($field !== null && $form->field($field)?->isCreateOnly()) {
+                throw new LogicException("{$where} column `{$column->key}`: field `{$field}` is set on create only, so a cell can't edit it.");
+            }
         }
     }
 
