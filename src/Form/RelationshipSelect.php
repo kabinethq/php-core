@@ -2,15 +2,21 @@
 
 namespace Kabinet\Form;
 
+use Kabinet\Backend;
 use Kabinet\Relationship;
 use LogicException;
 
-/** A foreign key, picked from the related records the user may see; options come from the options endpoint. */
+/**
+ * A foreign key, picked from the related records the user may see; options come from the options endpoint.
+ * Or, `multiple`, the records a many-to-many relationship links: their keys, synced once the record is saved.
+ */
 class RelationshipSelect extends Field
 {
     protected const EXPECTS = 'one of the options';
 
     private Relationship $relationship;
+
+    private bool $multiple = false;
 
     /** `relationship`: the model's belongs-to relationship; `title`: the related column people know a record by. */
     public function relationship(string $relationship, string $title): static
@@ -33,6 +39,23 @@ class RelationshipSelect extends Field
         return $this;
     }
 
+    /**
+     * Picks several records of the model's many-to-many relationship (`relationship`): the value is their
+     * keys, written by linking and unlinking once the record is saved, never into a column. Records the
+     * user can't see are neither shown nor unlinked.
+     */
+    public function multiple(): static
+    {
+        $this->multiple = true;
+
+        return $this->prop('multiple', true);
+    }
+
+    public function isMultiple(): bool
+    {
+        return $this->multiple;
+    }
+
     public function getRelationship(): Relationship
     {
         return $this->relationship;
@@ -41,6 +64,9 @@ class RelationshipSelect extends Field
     public function validate(string $where): void
     {
         $this->relationship->validate("{$where} field `{$this->key}`");
+        if ($this->multiple && $this->relationship->isReference()) {
+            throw new LogicException("{$where} field `{$this->key}`: `multiple` takes a model's many-to-many `relationship`, not `to`.");
+        }
     }
 
     public function schema(string $resource): array
@@ -53,7 +79,9 @@ class RelationshipSelect extends Field
 
     public function rules(?object $record, bool $required, object $user): array
     {
-        return [...parent::rules($record, $required, $user), $this->relationship->rule($this->model($record), $user)];
+        $rule = $this->multiple ? $this->relationship->everyRule($this->model($record), $user) : $this->relationship->rule($this->model($record), $user);
+
+        return [...parent::rules($record, $required, $user), $rule];
     }
 
     /** The same options as the options endpoint gives for these parents' values. */
@@ -71,6 +99,10 @@ class RelationshipSelect extends Field
     /** A foreign key travels as a key: a string, whatever the column holds. */
     public function present(mixed $value): mixed
     {
+        if ($this->multiple) {
+            return array_values(array_map('strval', $value ?? []));
+        }
+
         return $value === null ? null : (string) $value;
     }
 
@@ -80,9 +112,23 @@ class RelationshipSelect extends Field
         throw new LogicException("Field `{$key}`: a relationship field needs a resource form.");
     }
 
-    /** The relationship rule has already passed, and it takes only string keys. */
+    /** `multiple` takes a list of the options, not one. */
+    public function typeError(mixed $value, ?object $record, bool $nullable): ?string
+    {
+        if (! $this->multiple || $this->accepts($value, $record)) {
+            return $this->multiple ? null : parent::typeError($value, $record, $nullable);
+        }
+
+        return Backend::translator()->translate('The :attribute field must be a list of the options.', ['attribute' => $this->labelText()]);
+    }
+
+    /** The relationship rule has already passed, and it takes only string keys; `multiple`, a list of them. */
     protected function accepts(mixed $value, ?object $record): bool
     {
+        if ($this->multiple) {
+            return is_array($value) && array_is_list($value) && count(array_filter($value, 'is_string')) === count($value);
+        }
+
         return is_string($value);
     }
 }

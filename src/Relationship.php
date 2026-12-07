@@ -191,6 +191,71 @@ final class Relationship
         return Rule::of(fn (mixed $value) => $this->find($model, $user, $value) === null ? 'The selected :attribute is invalid.' : null);
     }
 
+    /** `rule` for a list of keys (`RelationshipSelect::multiple`): each one a record the user may pick. Other values are the field's type error. */
+    public function everyRule(string $model, object $user): Rule
+    {
+        return Rule::of(function (mixed $keys) use ($model, $user) {
+            // Anything but a list of string keys is the field's type error (`RelationshipSelect::accepts`).
+            if (! is_array($keys) || ! array_is_list($keys) || count(array_filter($keys, 'is_string')) !== count($keys)) {
+                return null;
+            }
+            foreach ($keys as $key) {
+                if ($this->find($model, $user, $key) === null) {
+                    return 'The selected :attribute is invalid.';
+                }
+            }
+
+            return null;
+        });
+    }
+
+    /**
+     * The keys of the records `record`'s many-to-many relationship links, among those `user` may see,
+     * ordered by title.
+     *
+     * @return list<string>
+     */
+    public function linked(object $record, object $user): array
+    {
+        $query = $this->linking($record, $user);
+        Backend::queries()->orderBy($query, $this->title);
+        Backend::queries()->orderByKey($query);
+
+        return array_map('strval', Backend::queries()->keys($query));
+    }
+
+    /**
+     * Links `record` to exactly the records `keys` names among those `user` may see: links the missing, unlinks
+     * the rest of the visible ones. A link to a record the user can't see stays, as they never saw it.
+     *
+     * @param  list<string>  $keys  already checked (`everyRule`)
+     */
+    public function sync(object $record, array $keys, object $user): void
+    {
+        $relations = Backend::relations();
+        $unlinked = [];
+        foreach (Backend::queries()->each($this->linking($record, $user)) as $linked) {
+            if (! in_array(Key::of($linked), $keys, true)) {
+                $unlinked[] = $linked;
+            }
+        }
+        if ($unlinked !== []) {
+            $relations->detach($record, $this->name, $unlinked);
+        }
+        $records = array_values(array_filter(array_map(fn (string $key) => $this->find($record::class, $user, $key), $keys)));
+        if ($records !== []) {
+            $relations->attach($record, $this->name, $records);
+        }
+    }
+
+    /** The records `record`'s relationship links, among those `user` may see. */
+    private function linking(object $record, object $user): object
+    {
+        $relations = Backend::relations();
+
+        return Scope::of($user, $relations->within($relations->query($record::class, $this->name), $record, $this->name));
+    }
+
     /** Where the client fetches a field's options. */
     public static function optionsUrl(string $resource, string $field): string
     {

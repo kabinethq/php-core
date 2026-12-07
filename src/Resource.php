@@ -364,7 +364,8 @@ abstract class Resource
     public function create(object $user, array $input, ?object $parent = null, ?string $relation = null): object
     {
         $source = $this->writer();
-        $values = $this->form()->for($user)->toCreate($input, $this->hasModel() ? $this->newRecord($user) : null, $user);
+        $form = $this->form()->for($user);
+        [$values, $links] = $form->withoutLinks($form->toCreate($input, $this->hasModel() ? $this->newRecord($user) : null, $user));
         if ($parent !== null) {
             // The relation's own attributes win over the form's: a new order of this customer is this customer's.
             $values = [...$values, ...Backend::relations()->joining($parent, $relation)];
@@ -373,6 +374,7 @@ abstract class Resource
         if ($parent !== null && Backend::relations()->many($parent::class, $relation)['links']) {
             Backend::relations()->attach($parent, $relation, [$record]);
         }
+        $form->link($record, $links, $user);
         $this->changed($user, $record, Change::Created, null, $this->snapshot($record));
 
         return $record;
@@ -386,8 +388,10 @@ abstract class Resource
     {
         $source = $this->writer();
         $before = $this->snapshot($record);
-        $written = $this->form()->for($user)->toUpdate($input, $this->hasModel() ? $record : $this->values($record), $user);
+        $form = $this->form()->for($user);
+        [$written, $links] = $form->withoutLinks($form->toUpdate($input, $this->hasModel() ? $record : $this->values($record), $user));
         $source->update($record, $written, $user);
+        $form->link($record, $links, $user);
         if (! $this->hasModel()) {
             $record = $this->find($user, $this->key($record)) ?? $record;
         }

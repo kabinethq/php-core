@@ -75,6 +75,49 @@ final class Form
         return $field instanceof RelationshipSelect ? $field : null;
     }
 
+    /**
+     * `record`'s links as its many-to-many fields (`RelationshipSelect::multiple`) show them: the keys of the
+     * linked records `user` may see, by field. They are no column, so no `values` has them.
+     *
+     * @return array<string, list<string>>
+     */
+    public function links(object $record, object $user): array
+    {
+        $links = [];
+        foreach ($this->multiples() as $field) {
+            $links[$field->key] = $field->getRelationship()->linked($record, $user);
+        }
+
+        return $links;
+    }
+
+    /**
+     * Splits what a write checked (`toCreate`, `toUpdate`) into the columns it stores and the links of its
+     * many-to-many fields, which only a saved record can have (`link`).
+     *
+     * @return array{array<string, mixed>, array<string, list<string>>}
+     */
+    public function withoutLinks(array $values): array
+    {
+        $links = array_intersect_key($values, array_flip(array_map(fn (Field $field) => $field->key, $this->multiples())));
+
+        return [array_diff_key($values, $links), $links];
+    }
+
+    /** Syncs saved `record`'s many-to-many fields to `links` (`withoutLinks`). */
+    public function link(object $record, array $links, object $user): void
+    {
+        foreach ($links as $key => $keys) {
+            $this->relationship($key)->getRelationship()->sync($record, $keys, $user);
+        }
+    }
+
+    /** @return list<RelationshipSelect> */
+    private function multiples(): array
+    {
+        return array_values(array_filter($this->fields, fn (Field $field) => $field instanceof RelationshipSelect && $field->isMultiple()));
+    }
+
     /** The file field `key`, whose files the client may upload and fetch. */
     public function file(string $key): ?FileUpload
     {

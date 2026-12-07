@@ -651,7 +651,10 @@ final class Api
     /** The record as its form shows it. */
     private static function read(Resource $resource, object $user, object $record): array
     {
-        return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), 'values' => $resource->form()->for($user)->valuesOf($resource->values($record))]);
+        $form = $resource->form()->for($user);
+        $links = $resource->hasModel() ? $form->links($record, $user) : [];
+
+        return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), 'values' => [...$form->valuesOf($resource->values($record)), ...$links]]);
     }
 
     /**

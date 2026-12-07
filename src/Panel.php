@@ -398,6 +398,7 @@ final class Panel
         }
         foreach ($this->resources as $name => $resource) {
             $resource->form()->validateDependencies("Resource `{$name}` form");
+            self::validateMultiples($name, $resource);
             $resource->table()->validate("Resource `{$name}` table", $resource->form(), $resource->hasModel());
             $resource->hasModel() || self::validateCustom("Resource `{$name}`", $resource);
             $source = $resource->source();
@@ -426,6 +427,17 @@ final class Panel
         }
 
         return $this;
+    }
+
+    /** A many-to-many field (`RelationshipSelect::multiple`) names its model's many-to-many relationship. */
+    private static function validateMultiples(string $name, Resource $resource): void
+    {
+        foreach ($resource->form()->fields() as $field) {
+            if ($field instanceof Form\RelationshipSelect && $field->isMultiple()
+                && ! ($resource->hasModel() && (Backend::relations()->many($resource::MODEL, $field->getRelationship()->name)['links'] ?? false))) {
+                throw new LogicException("Resource `{$name}` form field `{$field->key}`: `multiple` needs a many-to-many relationship `{$field->getRelationship()->name}` on the resource's model.");
+            }
+        }
     }
 
     /**
