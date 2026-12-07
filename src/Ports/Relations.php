@@ -60,4 +60,7 @@ interface Relations
      * @return object|list<object>|null
      */
     public function loaded(object $record, string $relation): object|array|null;
+
+    /** How a morph-to relation's `*_type` column names `model`: Eloquent's morph class (or its morph map alias); else the class. */
+    public function morphType(string $model): string;
 }

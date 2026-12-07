@@ -7,6 +7,7 @@ use InvalidArgumentException;
 use Kabinet\Backend;
 use Kabinet\CustomComponent;
 use Kabinet\Label;
+use Kabinet\Relationship;
 use Kabinet\Validation\Rule;
 use Kabinet\Visibility;
 
@@ -268,6 +269,27 @@ abstract class Field
     public function present(mixed $value): mixed
     {
         return $value;
+    }
+
+    /**
+     * The field's value, as the client gets it, from a record's values: its own column's, keyed by the
+     * field's key, or nothing when the record has no such column. A field over several columns reads them here.
+     */
+    public function presentFrom(array $values): array
+    {
+        return array_key_exists($this->key, $values) ? [$this->key => $this->present($values[$this->key])] : [];
+    }
+
+    /** The columns a stored value writes: its own, for a field of one column. */
+    public function columns(mixed $value): array
+    {
+        return [$this->key => $value];
+    }
+
+    /** The relationship whose options the client fetches, of type `type` for a field over several, or null. */
+    public function picker(?string $type): ?Relationship
+    {
+        return null;
     }
 
     /**

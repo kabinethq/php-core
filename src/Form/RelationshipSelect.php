@@ -61,6 +61,11 @@ class RelationshipSelect extends Field
         return $this->relationship;
     }
 
+    public function picker(?string $type): ?Relationship
+    {
+        return $type === null ? $this->relationship : null;
+    }
+
     public function validate(string $where): void
     {
         $this->relationship->validate("{$where} field `{$this->key}`");

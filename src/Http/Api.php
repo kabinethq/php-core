@@ -481,8 +481,14 @@ final class Api
         $resource = $this->panel->get($resource, $user);
         $form = $resource->form()->for($user);
         $table = $resource->table()->for($user);
-        $picker = $form->relationship($field) ?? $table->relationship($field) ?? throw new HttpError(404);
         $text = fn (string $key) => is_string($value = $request->query[$key] ?? null) ? $value : null;
+        // A form field picks first; a filter of the same key, such as a select's, may pick when the field doesn't.
+        $picker = $form->field($field);
+        $relationship = $picker?->picker($text('type'));
+        if ($relationship === null) {
+            $picker = $table->relationship($field) ?? throw new HttpError(404);
+            $relationship = $picker->getRelationship();
+        }
         $sent = $request->query['depends'] ?? null;
         $depends = Dependencies::of($sent, $picker->dependencies());
         // A parent's value from the query string is unchecked: one the parent doesn't offer names no options.
@@ -492,7 +498,7 @@ final class Api
             }
         }
 
-        [$data, $more] = $picker->getRelationship()->options($resource::MODEL, $user, $text('search'), $text('value'), $depends, self::optionsPage($request));
+        [$data, $more] = $relationship->options($resource::MODEL, $user, $text('search'), $text('value'), $depends, self::optionsPage($request));
 
         return self::optionsList($data, $more);
     }

@@ -432,9 +432,7 @@ final class Form
     {
         $values = [];
         foreach ($fields as $field) {
-            if (array_key_exists($field->key, $attributes)) {
-                $values[$field->key] = $field->present($attributes[$field->key]);
-            }
+            $values += $field->presentFrom($attributes);
         }
 
         return $values;
@@ -499,8 +497,12 @@ final class Form
                 unset($values[$field->key]);
             }
         }
+        $columns = [];
+        foreach ($values as $key => $value) {
+            $columns += ($this->field($key)?->columns($value) ?? [$key => $value]);
+        }
 
-        return $values;
+        return $columns;
     }
 
     private function isReadonly(Field $field): bool
