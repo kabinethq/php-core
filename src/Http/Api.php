@@ -15,9 +15,11 @@ use Kabinet\Form\Select;
 use Kabinet\Key;
 use Kabinet\Panel;
 use Kabinet\Protocol;
+use Kabinet\Relationship;
 use Kabinet\Resource;
 use Kabinet\Source\Deletes;
 use Kabinet\Source\Finds;
+use Kabinet\Source\Page;
 use Kabinet\Source\Writes;
 use Kabinet\Table\Filter;
 use Kabinet\Table\ListQuery;
@@ -49,8 +51,6 @@ final class Api
      */
     public const BULK_LIMIT = 1000;
 
-    // ponytail: a search returns the first 50 matches, as a relationship field's does; page them if a picker needs more.
-    private const OPTIONS = 50;
 
     public function __construct(private readonly Panel $panel) {}
 
@@ -393,21 +393,24 @@ final class Api
 
     /**
      * `GET …/records/{id}/relations/{relation}/options`: the records `user` may link to the record in a
-     * many-to-many `relation` — the related resource's list search, first 50, or one `value`'s label.
+     * many-to-many `relation` — the related resource's list search a page at a time, or one `value`'s label.
      */
     public function relationOptions(Request $request, string $resource, string $id, string $relation): Response
     {
         $user = $request->user;
         [, $related] = $this->linking($user, $resource, $id, $relation);
         $text = fn (string $key) => is_string($value = $request->query[$key] ?? null) ? $value : null;
-        $records = $text('value') !== null
-            ? array_filter([$related->find($user, $text('value'))])
-            : $related->list($user, new ListQuery(perPage: self::OPTIONS, search: $related->table()->for($user)->isSearchable() ? $text('search') : null))->records;
-
-        return Response::json(['data' => array_values(array_map(
+        $page = self::optionsPage($request);
+        $per = Relationship::OPTIONS_PER_PAGE;
+        $listed = $text('value') !== null
+            ? new Page(array_filter([$related->find($user, $text('value'))]))
+            : $related->list($user, new ListQuery(page: $page, perPage: $per, search: $related->table()->for($user)->isSearchable() ? $text('search') : null));
+        $data = array_values(array_map(
             fn (object $record) => ['value' => $related->key($record), 'label' => $related->title($user, $record) ?? $related->key($record)],
-            [...$records],
-        ))]);
+            [...$listed->records],
+        ));
+
+        return self::optionsList($data, $listed->total !== null && $page * $per < $listed->total);
     }
 
     /** `POST …/relations/{relation}/attach`: links `ids` to the record; one already linked stays so. */
@@ -489,7 +492,23 @@ final class Api
             }
         }
 
-        return Response::json(['data' => $picker->getRelationship()->options($resource::MODEL, $user, $text('search'), $text('value'), $depends)]);
+        [$data, $more] = $picker->getRelationship()->options($resource::MODEL, $user, $text('search'), $text('value'), $depends, self::optionsPage($request));
+
+        return self::optionsList($data, $more);
+    }
+
+    /** `?page=`, 1 when absent or not a page number: a page past the last just has no options. */
+    private static function optionsPage(Request $request): int
+    {
+        $page = $request->query['page'] ?? null;
+
+        return is_string($page) ? filter_var($page, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100_000]]) ?: 1 : 1;
+    }
+
+    /** An option list: `more` only when a next page has some. */
+    private static function optionsList(array $data, bool $more): Response
+    {
+        return Response::json($more ? ['data' => $data, 'more' => true] : ['data' => $data]);
     }
 
     /**

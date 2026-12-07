@@ -19,8 +19,8 @@ use LogicException;
  */
 final class Relationship
 {
-    // ponytail: a search returns the first 50 matches; page the options if a select needs more.
-    private const MAX_OPTIONS = 50;
+    /** Options come a page at a time; the select asks for the next while the user scrolls on. */
+    public const OPTIONS_PER_PAGE = 50;
 
     /**
      * @param  string  $name  the model's belongs-to relationship, such as `category`
@@ -115,46 +115,58 @@ final class Relationship
     }
 
     /**
-     * The options matching `search` (literally, ignoring case), ordered by title; or, when `value`
-     * is given, that one option, as an edit form shows its current value. Either way only among
+     * The options matching `search` (literally, ignoring case), ordered by title, page `page`; or, when
+     * `value` is given, that one option, as an edit form shows its current value. Either way only among
      * those the parents' values `depends` allow.
+     *
+     * @return array{list<array{value: string, label: mixed}>, bool} the options, and whether a next page has more
      */
-    public function options(string $model, object $user, ?string $search, ?string $value, array $depends = []): array
+    public function options(string $model, object $user, ?string $search, ?string $value, array $depends = [], int $page = 1): array
     {
         if ($this->resource !== null) {
-            return $this->referenced($user, $search, $value);
+            return $this->referenced($user, $search, $value, $page);
         }
         $queries = Backend::queries();
         if ($value !== null) {
-            $records = array_filter([$this->find($model, $user, $value, $depends)]);
-        } else {
-            $query = $this->scoped($model, $user, $depends);
-            if ($search !== null) {
-                $queries->contains($query, $this->title, $search);
-            }
-            $queries->orderBy($query, $this->title);
-            $queries->orderByKey($query);
-            $records = $queries->take($query, self::MAX_OPTIONS);
+            return [$this->choices(array_filter([$this->find($model, $user, $value, $depends)])), false];
         }
+        $query = $this->scoped($model, $user, $depends);
+        if ($search !== null) {
+            $queries->contains($query, $this->title, $search);
+        }
+        $queries->orderBy($query, $this->title);
+        $queries->orderByKey($query);
+        [$records, $total] = $queries->page($query, self::OPTIONS_PER_PAGE, $page);
 
-        return array_values(array_map(fn (object $record) => ['value' => Key::of($record), 'label' => Backend::records()->get($record, $this->title)], $records));
+        return [$this->choices($records), $page * self::OPTIONS_PER_PAGE < $total];
+    }
+
+    /** @param  iterable<object>  $records */
+    private function choices(iterable $records): array
+    {
+        return array_values(array_map(fn (object $record) => ['value' => Key::of($record), 'label' => Backend::records()->get($record, $this->title)], [...$records]));
     }
 
     /**
      * A reference's options: the referenced resource's list for `search` (its own search, in its own
-     * order), or the record `value` names. A target table without search lists its first records.
+     * order), page `page`, or the record `value` names. A target table without search lists its first records.
      */
-    private function referenced(object $user, ?string $search, ?string $value): array
+    private function referenced(object $user, ?string $search, ?string $value, int $page): array
     {
         $target = $this->target();
         if (! $target->viewableBy($user)) {
-            return [];
+            return [[], false];
         }
-        $records = $value !== null
-            ? array_filter([$target->find($user, $value)])
-            : $target->list($user, new ListQuery(perPage: self::MAX_OPTIONS, search: $target->table()->for($user)->isSearchable() ? $search : null))->records;
+        $choices = fn (iterable $records) => array_values(array_map(
+            fn (object $record) => ['value' => $target->key($record), 'label' => $target->values($record)[$this->title] ?? null],
+            [...$records],
+        ));
+        if ($value !== null) {
+            return [$choices(array_filter([$target->find($user, $value)])), false];
+        }
+        $listed = $target->list($user, new ListQuery(page: $page, perPage: self::OPTIONS_PER_PAGE, search: $target->table()->for($user)->isSearchable() ? $search : null));
 
-        return array_values(array_map(fn (object $record) => ['value' => $target->key($record), 'label' => $target->values($record)[$this->title] ?? null], [...$records]));
+        return [$choices($listed->records), $listed->total !== null && $page * self::OPTIONS_PER_PAGE < $listed->total];
     }
 
     /**
