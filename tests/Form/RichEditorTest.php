@@ -4,6 +4,7 @@ namespace Kabinet\Tests\Form;
 
 use Kabinet\Form\Form;
 use Kabinet\Form\RichEditor;
+use Kabinet\Infolist\HtmlEntry;
 use Kabinet\Tests\TestCase;
 
 /** A rich editor's HTML keeps the editor's markup only: what runs, styles or links elsewhere is removed. */
@@ -30,5 +31,11 @@ final class RichEditorTest extends TestCase
 
         $this->assertSame(['body' => '<p>ok</p>'], $saved);
         $this->assertSame('<p>ok</p>', RichEditor::make('body')->present('<p>ok<iframe src="https://e.vil"></iframe></p>'));
+    }
+
+    public function test_an_html_entry_sends_only_the_editors_markup(): void
+    {
+        $this->assertSame('<p>ok</p>', HtmlEntry::make('about')->present('<p onclick="x()">ok<script>x</script></p>'));
+        $this->assertNull(HtmlEntry::make('about')->present(null));
     }
 }
