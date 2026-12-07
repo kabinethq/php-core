@@ -295,6 +295,8 @@ final class Table
             $relationship = $column->relationship();
             if ($column->isComputed()) {
                 $row[$column->key] = $column->compute($record);
+            } elseif ($column->morphTo()) {
+                $row[$column->key] = $column->morphTo()->title($attributes, $titles[$column->key] ?? []);
             } elseif ($relationship?->isReference()) {
                 $row[$column->key] = $titles[$column->key][(string) ($attributes[$column->key] ?? '')] ?? null;
             } elseif ($relationship) {
@@ -324,6 +326,9 @@ final class Table
     {
         $titles = [];
         foreach ($this->columns as $column) {
+            if ($column->morphTo()) {
+                $titles[$column->key] = $column->morphTo()->titles($rows, $user);
+            }
             $relationship = $column->relationship();
             if ($relationship?->isReference()) {
                 $keys = array_map('strval', array_filter(array_column($rows, $column->key), fn ($key) => $key !== null));
@@ -344,6 +349,9 @@ final class Table
         }
         if ($column->isComputed()) {
             return $column->compute($record);
+        }
+        if ($column->morphTo()) {
+            return $column->morphTo()->title($attributes, $column->morphTo()->titles([$attributes], $user));
         }
         if ($relationship?->isReference()) {
             $related = $attributes[$key] ?? null;
@@ -416,7 +424,8 @@ final class Table
             }
             // A computed value has no column in the database: only the app's own query can sort by it.
             $queried = ($column->isSortable() && ! $column->sortsByQuery()) || $column->isSearchable() || $column->summaries() !== [];
-            if ($column->isComputed() && $queried) {
+            $column->morphTo()?->validate("{$where} column `{$column->key}`");
+            if (($column->isComputed() || $column->morphTo()) && $queried) {
                 throw new LogicException("{$where} column `{$column->key}`: a computed column sorts only by its own query, and can't be searched or summarized.");
             }
             $key = $column->getFilter();

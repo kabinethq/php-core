@@ -16,6 +16,8 @@ trait Presentation
     /** @var (Closure(object): mixed)|null */
     private ?Closure $compute = null;
 
+    private ?Morph $morph = null;
+
     /**
      * The server's text for the value (`display`), which the client shows instead of it, such as
      * `fn (int $quantity) => $quantity === 0 ? 'Out of stock' : "{$quantity} in stock"`. The value itself
@@ -42,6 +44,25 @@ trait Presentation
         $this->compute = $value;
 
         return $this;
+    }
+
+    /**
+     * Shows the record a morph-to names (`{key}_type`, `{key}_id`, as `MorphToSelect` stores it) by its title, such as
+     * `TextColumn::make('referrer')->morph([CustomerResource::class => 'name', SupplierResource::class => 'name'])`:
+     * one `findMany` per type for a whole list. Like a computed value, it can't be sorted, searched or summarized.
+     *
+     * @param  array<class-string<Resource>, string>  $types
+     */
+    public function morph(array $types): static
+    {
+        $this->morph = new Morph($this->key, $types);
+
+        return $this;
+    }
+
+    public function morphTo(): ?Morph
+    {
+        return $this->morph;
     }
 
     public function isComputed(): bool

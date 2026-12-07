@@ -53,8 +53,11 @@ final class Infolist
         $display = [];
         foreach ($this->entries as $entry) {
             $relationship = $entry->relationship();
+            $morph = $entry->morphTo();
             if ($entry->isComputed()) {
                 $values[$entry->key] = $entry->compute($record);
+            } elseif ($morph) {
+                $values[$entry->key] = $morph->title($attributes, $morph->titles([$attributes], $user));
             } elseif ($relationship) {
                 $relationship->load($record, $user);
                 $values[$entry->key] = $relationship->title($record);
@@ -79,6 +82,7 @@ final class Infolist
             if (self::sources($entry, $form, $table) === []) {
                 throw new LogicException("{$where} entry `{$entry->key}`: no field or column shows it.");
             }
+            $entry->morphTo()?->validate("{$where} entry `{$entry->key}`");
             if ($entry instanceof TableEntry) {
                 $entry->validate($where);
             }
