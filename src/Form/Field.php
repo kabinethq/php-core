@@ -178,7 +178,8 @@ abstract class Field
 
     /**
      * Shows the field only while `expr` holds for the form's values (`props.visible_when`, see `Expr`).
-     * While hidden it isn't validated and saves as null: a hidden `required` can't block a save.
+     * While hidden it isn't validated and saves as null: a hidden `required` can't block a save. A file field
+     * keeps its file and a many-to-many field its links instead.
      */
     public function visibleWhen(array $expr): static
     {
@@ -255,6 +256,12 @@ abstract class Field
         }
 
         return $rules;
+    }
+
+    /** The value as it's stored, once sent: a field that cleans what it's sent does it here. */
+    public function written(mixed $value): mixed
+    {
+        return $value;
     }
 
     /** The column's value as the client gets it. */

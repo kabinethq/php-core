@@ -2,6 +2,7 @@
 
 namespace Kabinet;
 
+use Closure;
 use Kabinet\Source\Finds;
 use Kabinet\Table\ListQuery;
 use Kabinet\Validation\Rule;
@@ -157,29 +158,49 @@ final class Relationship
     }
 
     /**
-     * Loads the related records of a whole page through the scope: one query, never one per row. A
-     * reference loads nothing here: its titles come from its resource (`titles`).
+     * Loads the related records of a whole page through the scope: one query, never one per row (a to-many
+     * relation's: two). A reference loads nothing here: its titles come from its resource (`titles`).
      */
     public function eagerLoad(object $query, object $user): void
     {
         if ($this->resource !== null) {
             return;
         }
-        Backend::relations()->eagerLoad($query, $this->name, fn (object $related) => Scope::of($user, $related));
+        Backend::relations()->eagerLoad($query, $this->name, $this->visibleTo($user));
     }
 
-    /** Loads one record's related record through the scope. */
+    /** Loads one record's related records through the scope. */
     public function load(object $record, object $user): void
     {
-        Backend::relations()->load($record, $this->name, fn (object $related) => Scope::of($user, $related));
+        Backend::relations()->load($record, $this->name, $this->visibleTo($user));
     }
 
-    /** The related record's title, or null when there is none the user may see. */
+    /** The related records `user` may see, by title: a to-many relation's titles are listed in this order. */
+    private function visibleTo(object $user): Closure
+    {
+        return function (object $related) use ($user) {
+            $related = Scope::of($user, $related);
+            Backend::queries()->orderBy($related, $this->title);
+            Backend::queries()->orderByKey($related);
+
+            return $related;
+        };
+    }
+
+    /**
+     * The related record's title, or null when there is none the user may see. A to-many relation's (such as
+     * a supplier's `products.name`): the titles of those the user may see, as a list.
+     */
     public function title(object $record): mixed
     {
         $related = Backend::relations()->loaded($record, $this->name);
+        $records = Backend::records();
 
-        return $related === null ? null : Backend::records()->get($related, $this->title);
+        return match (true) {
+            $related === null => null,
+            is_array($related) => array_map(fn (object $one) => $records->get($one, $this->title), $related),
+            default => $records->get($related, $this->title),
+        };
     }
 
     /**

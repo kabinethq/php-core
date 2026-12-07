@@ -53,6 +53,11 @@ interface Relations
     /** Loads `record`'s related record, as `eagerLoad` does. */
     public function load(object $record, string $relation, Closure $scope): void;
 
-    /** The related record loaded for `record`, or null: none, or one the scope left out. */
-    public function loaded(object $record, string $relation): ?object;
+    /**
+     * The related record loaded for `record`, or null: none, or one the scope left out. A to-many relation's
+     * records, as a list, in the scope's order.
+     *
+     * @return object|list<object>|null
+     */
+    public function loaded(object $record, string $relation): object|array|null;
 }

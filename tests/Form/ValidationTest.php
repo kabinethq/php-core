@@ -164,6 +164,18 @@ final class ValidationTest extends TestCase
         $this->assertSame(['type' => 'person', 'vat' => null], $form->validate(['type' => 'person'], $record, $this->user));
     }
 
+    public function test_a_hidden_file_field_keeps_its_file_and_ignores_input(): void
+    {
+        $form = Form::make([
+            Toggle::make('attached'),
+            FileUpload::make('doc')->accept(['.pdf'])->visibleWhen(['op' => 'eq', 'args' => [['field' => 'attached'], ['value' => true]]]),
+        ]);
+        $record = (object) ['id' => 1, 'attached' => true, 'doc' => '/files/a.pdf'];
+
+        // Unchecked input for it isn't written either: only a shown field's value is checked.
+        $this->assertSame(['attached' => false], $form->validate(['attached' => false, 'doc' => ['upload' => 'forged']], $record, $this->user));
+    }
+
     public function test_a_parent_hidden_from_the_user_still_decides_what_shows(): void
     {
         $form = Form::make([

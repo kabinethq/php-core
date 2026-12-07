@@ -112,6 +112,11 @@ final class Form
         }
     }
 
+    private static function keepsWhenHidden(Field $field): bool
+    {
+        return $field instanceof FileUpload || ($field instanceof RelationshipSelect && $field->isMultiple());
+    }
+
     /** @return list<RelationshipSelect> */
     private function multiples(): array
     {
@@ -295,10 +300,15 @@ final class Form
         // A create checks what came, as before: a field the model fills itself isn't required of the user.
         self::check($checked, $creating ? $input : $values, $values, $record, $user, $required, $reread, $creating);
 
+        // A hidden field stores null, so a hidden `required` never blocks a save; but a file field keeps its file and
+        // a many-to-many field its links: nulling those would delete what the user never saw being removed.
+        // Either way the input for a hidden field is never written: it wasn't checked.
         $hidden = array_filter($this->writable(), fn (Field $field) => ! in_array($field, $shown, true));
+        $kept = array_filter($hidden, self::keepsWhenHidden(...));
         $ruled = array_map(fn (array $state) => $state['value'], array_filter($held, fn (array $state) => array_key_exists('value', $state)));
+        $nulled = array_fill_keys(array_map(fn (Field $field) => $field->key, array_diff_key($hidden, $kept)), null);
 
-        return [...$changes, ...array_fill_keys(array_map(fn (Field $field) => $field->key, $hidden), null), ...$ruled];
+        return [...array_diff_key($changes, array_flip(array_map(fn (Field $field) => $field->key, $kept))), ...$nulled, ...$ruled];
     }
 
     /**
@@ -509,9 +519,16 @@ final class Form
         return array_values(array_filter($this->fields, fn (Field $field) => ! $this->isReadonly($field)));
     }
 
-    /** The values in `input` for writable fields only. */
+    /** The values in `input` for writable fields only, as each writes them. */
     private function writableIn(array $input): array
     {
-        return array_intersect_key($input, array_flip(array_map(fn (Field $field) => $field->key, $this->writable())));
+        $written = [];
+        foreach ($this->writable() as $field) {
+            if (array_key_exists($field->key, $input)) {
+                $written[$field->key] = $field->written($input[$field->key]);
+            }
+        }
+
+        return $written;
     }
 }
