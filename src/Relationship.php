@@ -164,7 +164,7 @@ final class Relationship
         if ($value !== null) {
             return [$choices(array_filter([$target->find($user, $value)])), false];
         }
-        $listed = $target->list($user, new ListQuery(page: $page, perPage: self::OPTIONS_PER_PAGE, search: $target->table()->for($user)->isSearchable() ? $search : null));
+        $listed = $target->list($user, new ListQuery(page: $page, perPage: self::OPTIONS_PER_PAGE, search: $target->extendedTable()->for($user)->isSearchable() ? $search : null));
 
         return [$choices($listed->records), $listed->total !== null && $page * self::OPTIONS_PER_PAGE < $listed->total];
     }

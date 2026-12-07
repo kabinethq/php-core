@@ -20,7 +20,7 @@ final class ModelSource implements Lists, Finds, Writes, Deletes
     /** The table narrows the query itself (`Table::apply`): `query` may be as the client sent it. */
     public function list(ListQuery $query, object $user): Page
     {
-        $table = $this->resource->table()->for($user);
+        $table = $this->resource->extendedTable()->for($user);
         $records = $this->resource->listed($user, $query);
         $summaries = (array) $table->summaries($records);
         if ($query->perPage === null) {

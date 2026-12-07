@@ -93,11 +93,12 @@ final class Api
             ...($resource::heading() === null ? [] : ['title' => $resource::heading()]),
             // What the user may do to the resource as a whole; `_can` on each record says the rest.
             'can' => ['create' => $resource->creatable($user)],
-            'form' => $resource->form()->for($user)->schema($resource::NAME),
+            'form' => $resource->extendedForm()->for($user)->schema($resource::NAME),
             'table' => [
-                ...$resource->table()->for($user)->schema($resource::NAME),
+                ...$resource->extendedTable()->for($user)->schema($resource::NAME),
                 // Rows without keys: nothing to select or open, and no actions on them.
                 ...($resource->source() instanceof Finds ? [] : ['keyed' => false]),
+                ...self::keyColumn($resource, $user),
             ],
             ...($infolist === null ? [] : ['infolist' => $infolist->schema()]),
             'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
@@ -105,6 +106,17 @@ final class Api
             'pages' => array_map(fn (array $blocks) => $this->kabinet->layout($blocks, $user, $resource), $resource->pages()),
             ...$this->kabinet->schemaExtras($resource, $user),
         ]);
+    }
+
+    /** The column that shows a model's key (`key_column`): the client then shows no key column of its own. */
+    private static function keyColumn(Resource $resource, object $user): array
+    {
+        if (! $resource->hasModel()) {
+            return [];
+        }
+        $key = Backend::records()->keyName($resource::MODEL);
+
+        return $resource->extendedTable()->for($user)->column($key) === null ? [] : ['key_column' => $key];
     }
 
     public function page(Request $request, string $page): Response
@@ -139,7 +151,7 @@ final class Api
         $list = new ListQuery(search: $list->search, filter: $list->filter, via: $list->via, parent: $list->parent, relation: $list->relation);
         $range = $request->query['range'] ?? null;
         if (! $resource->hasModel()) {
-            return Response::json($metric->dataFor($resource->table()->for($user)->resolve($list, $user), $user, $range));
+            return Response::json($metric->dataFor($resource->extendedTable()->for($user)->resolve($list, $user), $user, $range));
         }
         $records = Backend::queries()->unordered($resource->listed($user, $list));
 
@@ -150,7 +162,7 @@ final class Api
     {
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
-        $table = $resource->table()->for($user);
+        $table = $resource->extendedTable()->for($user);
         $list = $this->kabinet->within($resource, ListQuery::of($request->query), $user);
         $page = $resource->list($user, $list);
         $rows = $resource->rows($table, $page->records, $user);
@@ -404,7 +416,7 @@ final class Api
         $per = Relationship::OPTIONS_PER_PAGE;
         $listed = $text('value') !== null
             ? new Page(array_filter([$related->find($user, $text('value'))]))
-            : $related->list($user, new ListQuery(page: $page, perPage: $per, search: $related->table()->for($user)->isSearchable() ? $text('search') : null));
+            : $related->list($user, new ListQuery(page: $page, perPage: $per, search: $related->extendedTable()->for($user)->isSearchable() ? $text('search') : null));
         $data = array_values(array_map(
             fn (object $record) => ['value' => $related->key($record), 'label' => $related->title($user, $record) ?? $related->key($record)],
             [...$listed->records],
@@ -479,8 +491,8 @@ final class Api
     {
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
-        $form = $resource->form()->for($user);
-        $table = $resource->table()->for($user);
+        $form = $resource->extendedForm()->for($user);
+        $table = $resource->extendedTable()->for($user);
         $text = fn (string $key) => is_string($value = $request->query[$key] ?? null) ? $value : null;
         // A form field picks first; a filter of the same key, such as a select's, may pick when the field doesn't.
         $picker = $form->field($field);
@@ -542,7 +554,7 @@ final class Api
     {
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
-        $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
+        $field = $resource->extendedForm()->for($user)->file($field) ?? throw new HttpError(404);
         $resource->creatable($user) || throw new HttpError(403);
 
         return self::uploaded($request, $field, $resource->newRecord($user));
@@ -554,7 +566,7 @@ final class Api
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
         $record = self::findScoped($resource, $user, $id);
-        $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
+        $field = $resource->extendedForm()->for($user)->file($field) ?? throw new HttpError(404);
         self::expect($resource, $record, trashed: false);
         self::authorize($resource, $user, 'update', $record);
 
@@ -589,7 +601,7 @@ final class Api
     private static function synced(Request $request, Resource $resource, ?object $record): Response
     {
         $user = $request->user;
-        $form = $resource->form()->for($user);
+        $form = $resource->extendedForm()->for($user);
         $values = self::formValues($request);
         $states = $resource->hasModel() ? $form->states($values, $record, $user) : $form->statesFor($values, $record === null ? null : $resource->values($record), $user);
 
@@ -633,7 +645,7 @@ final class Api
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
         $record = self::findScoped($resource, $user, $id);
-        $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
+        $field = $resource->extendedForm()->for($user)->file($field) ?? throw new HttpError(404);
         $path = Backend::records()->stored($record)[$field->key] ?? throw new HttpError(404);
         $files = $field->files($record);
         $files->exists($path) || throw new HttpError(404);
@@ -676,7 +688,7 @@ final class Api
     /** The record as its form shows it. */
     private static function read(Resource $resource, object $user, object $record): array
     {
-        $form = $resource->form()->for($user);
+        $form = $resource->extendedForm()->for($user);
         $links = $resource->hasModel() ? $form->links($record, $user) : [];
 
         return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), 'values' => [...$form->valuesOf($resource->values($record)), ...$links]]);

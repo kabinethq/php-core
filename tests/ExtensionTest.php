@@ -1,0 +1,107 @@
+<?php
+
+namespace Kabinet\Tests;
+
+use Kabinet\Action;
+use Kabinet\Extension;
+use Kabinet\Form\Field;
+use Kabinet\Form\Form;
+use Kabinet\Form\TextInput;
+use Kabinet\Kabinet;
+use Kabinet\Resource;
+use Kabinet\Table\Table;
+use Kabinet\Table\TextColumn;
+use Kabinet\Tests\Fixtures\Products;
+use LogicException;
+
+/** Modules add to a resource they don't own; it places what they add, or it goes last. */
+final class ExtensionTest extends TestCase
+{
+    public function test_what_modules_add_goes_last_whether_they_extend_before_or_after_registration(): void
+    {
+        $kabinet = (new Kabinet)
+            ->extend(Products::class, fn (Extension $e) => $e->fields(TextInput::make('sip'))->columns(TextColumn::make('sip')))
+            ->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->fields(TextInput::make('plan'))->actions(Action::record('call', fn () => null)))
+            ->validate();
+        $products = $kabinet->registeredResource('products');
+
+        $this->assertSame(['name', 'sip', 'plan'], self::keys($products->extendedForm()->for($this->user)->fields()));
+        $this->assertSame(['name', 'sip'], $products->extendedTable()->columnKeys());
+        $this->assertSame(['archive', 'call'], array_map(fn (Action $action) => $action->name, $products->allActions()));
+        // The resource's own definition stays its own.
+        $this->assertSame(['name'], self::keys($products->form()->fields()));
+    }
+
+    public function test_the_resource_places_them_where_it_wants(): void
+    {
+        $kabinet = (new Kabinet)
+            ->resource(Placing::class)
+            ->extend(Placing::class, fn (Extension $e) => $e->fields(TextInput::make('sip'))->columns(TextColumn::make('sip')))
+            ->validate();
+        $placing = $kabinet->registeredResource('placing');
+
+        $this->assertSame(['name', 'sip', 'notes'], self::keys($placing->extendedForm()->fields()));
+        $this->assertSame(['sip', 'name'], $placing->extendedTable()->columnKeys());
+    }
+
+    public function test_an_added_field_passes_the_same_access_checks(): void
+    {
+        $kabinet = (new Kabinet)->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->fields(TextInput::make('plan')->visible(fn (object $user) => $user->id === 1)));
+
+        $this->assertSame(['name'], self::keys($kabinet->registeredResource('products')->extendedForm()->for($this->user)->fields()));
+    }
+
+    public function test_a_resource_never_registered_may_be_extended(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        (new Kabinet)->extend(Placing::class, fn (Extension $e) => $e->fields(TextInput::make('sip')))->validate();
+    }
+
+    public function test_a_clash_with_the_resource_s_own_fails_the_boot_naming_the_module(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Resource `products` form field `name` is there twice; `'.self::class.'` adds it by `Kabinet::extend`.');
+
+        (new Kabinet)->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->fields(TextInput::make('name')))
+            ->validate();
+    }
+
+    public function test_two_modules_adding_one_action_clash(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Resource `products` action `call` is there twice');
+
+        (new Kabinet)->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->actions(Action::record('call', fn () => null)))
+            ->extend(Products::class, fn (Extension $e) => $e->actions(Action::record('call', fn () => null)))
+            ->validate();
+    }
+
+    /** @param list<Field> $fields */
+    private static function keys(array $fields): array
+    {
+        return array_map(fn (Field $field) => $field->key, $fields);
+    }
+}
+
+/** A resource that puts what modules add in a place of its own. */
+final class Placing extends Resource
+{
+    public const MODEL = 'Placing';
+
+    public const NAME = 'placing';
+
+    public function form(): Form
+    {
+        return Form::make([TextInput::make('name'), ...$this->extensionFields(), TextInput::make('notes')]);
+    }
+
+    public function table(): Table
+    {
+        return Table::make()->columns([...$this->extensionColumns(), TextColumn::make('name')]);
+    }
+}

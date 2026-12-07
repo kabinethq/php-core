@@ -87,6 +87,72 @@ abstract class Resource
 
     abstract public function table(): Table;
 
+    /** What other modules add (`Kabinet::extend`); set when the resource is registered. */
+    private ?Extension $extension = null;
+
+    /** @internal `Kabinet::resource` hands the resource what modules add to it, now and later. */
+    public function extendWith(Extension $extension): void
+    {
+        $this->extension = $extension;
+    }
+
+    /** The form with what modules add: where `form` put them (`extensionFields`), else last. */
+    public function extendedForm(): Form
+    {
+        $this->extension?->wasPlaced('fields');
+        $form = $this->form();
+
+        return $this->extension === null || $this->extension->wasPlaced('fields')
+            ? $form
+            : Form::make([...$form->fields(), ...$this->extension->take('fields')]);
+    }
+
+    /** The table with what modules add: where `table` put them (`extensionColumns`, `extensionFilters`), else last. */
+    public function extendedTable(): Table
+    {
+        if ($this->extension === null) {
+            return $this->table();
+        }
+        $this->extension->wasPlaced('columns');
+        $this->extension->wasPlaced('filters');
+        $table = $this->table();
+        $this->extension->wasPlaced('columns') || $table->columns($this->extension->take('columns'));
+        $this->extension->wasPlaced('filters') || $table->filters($this->extension->take('filters'));
+
+        return $table;
+    }
+
+    /** @return list<\Kabinet\Form\Field> the fields modules add, for `form` to place: `Form::make([..., ...$this->extensionFields()])` */
+    protected function extensionFields(): array
+    {
+        return $this->extension?->take('fields') ?? [];
+    }
+
+    /** @return list<\Kabinet\Table\Column> the columns modules add, for `table` to place */
+    protected function extensionColumns(): array
+    {
+        return $this->extension?->take('columns') ?? [];
+    }
+
+    /** @return list<\Kabinet\Table\Filter> the filters modules add, for `table` to place */
+    protected function extensionFilters(): array
+    {
+        return $this->extension?->take('filters') ?? [];
+    }
+
+    /** Fails the boot when something a module adds clashes with the resource's own or another module's. */
+    public function checkExtensions(string $where): void
+    {
+        if ($this->extension === null) {
+            return;
+        }
+        $table = $this->extendedTable();
+        $this->extension->checkClashes("{$where} form field", 'fields', array_map(fn ($field) => $field->key, $this->extendedForm()->fields()));
+        $this->extension->checkClashes("{$where} column", 'columns', $table->columnKeys());
+        $this->extension->checkClashes("{$where} filter", 'filters', $table->filterKeys());
+        $this->extension->checkClashes("{$where} action", 'actions', array_map(fn (Action $action) => $action->name, $this->allActions()));
+    }
+
     /**
      * Where the records come from and go to. A model's by default (`ModelSource`); a custom one
      * implements what the resource can do: `Lists` (the table), `Finds` (keys: open, select),
@@ -143,7 +209,7 @@ abstract class Resource
     /** The entries `user` may see, or null without a view page. */
     public function infolistFor(object $user): ?Infolist
     {
-        return $this->infolist()?->for($user, $this->form(), $this->table());
+        return $this->infolist()?->for($user, $this->extendedForm(), $this->extendedTable());
     }
 
     /** Whether `user` may open the resource at all: its menu entry and every endpoint. Fails closed without `viewAny`. */
@@ -179,7 +245,7 @@ abstract class Resource
             return;
         }
         Backend::records()->onPurge(static::MODEL, function (object $record) {
-            $files = $this->form()->files($record);
+            $files = $this->extendedForm()->files($record);
             $files === [] || Backend::records()->afterCommit(function () use ($files) {
                 foreach ($files as [$disk, $path]) {
                     $disk->delete([$path]);
@@ -203,7 +269,7 @@ abstract class Resource
     public function list(object $user, ListQuery $list): Page
     {
         $source = $this->source();
-        $table = $this->table()->for($user);
+        $table = $this->extendedTable()->for($user);
         $page = $source->list($source instanceof ModelSource ? $table->paging($list) : $table->resolve($list, $user), $user);
         // A plain row as an object, as a computed column's or a display's closure takes a record.
         $records = array_map(fn (object|array $record) => is_array($record) ? (object) $record : $record, [...$page->records]);
@@ -243,8 +309,37 @@ abstract class Resource
     public function values(object $record): array
     {
         $source = $this->source();
+        $values = $source instanceof Finds ? $source->values($record) : get_object_vars($record);
+        foreach ($this->jsonKeys() as $key) {
+            array_key_exists($key, $values) || $values[$key] = self::inJson($values, $key);
+        }
 
-        return $source instanceof Finds ? $source->values($record) : get_object_vars($record);
+        return $values;
+    }
+
+    /** @var list<string>|null the keys of fields and columns inside a JSON column (`options->sip`), once per resource */
+    private ?array $jsonKeys = null;
+
+    /** @return list<string> */
+    private function jsonKeys(): array
+    {
+        return $this->jsonKeys ??= array_values(array_unique(array_filter(
+            [...array_map(fn ($field) => $field->key, $this->extendedForm()->fields()), ...$this->extendedTable()->columnKeys()],
+            fn (string $key) => str_contains($key, '->'),
+        )));
+    }
+
+    /** `options->sip` read from the column `options`: decoded JSON, as stored or as the model casts it. */
+    private static function inJson(array $values, string $key): mixed
+    {
+        [$column, $path] = explode('->', $key, 2);
+        $value = $values[$column] ?? null;
+        $value = is_string($value) ? json_decode($value, true) : $value;
+        foreach (explode('->', $path) as $step) {
+            $value = is_array($value) ? $value[$step] ?? null : (is_object($value) ? $value->{$step} ?? null : null);
+        }
+
+        return $value;
     }
 
     /** The record's `version` (`Version`): of the stored row for a model, of its values for a custom source. */
@@ -270,7 +365,7 @@ abstract class Resource
             $query = Backend::relations()->within($query, $list->parent, $list->relation);
         }
 
-        return $this->table()->for($user)->apply($query, $list, $user);
+        return $this->extendedTable()->for($user)->apply($query, $list, $user);
     }
 
     /**
@@ -281,7 +376,7 @@ abstract class Resource
      */
     public function search(object $user, string $term, int $limit = 5): array
     {
-        $table = $this->table()->for($user);
+        $table = $this->extendedTable()->for($user);
         $keyed = $this->source() instanceof Finds;
         if (! $keyed || ! $table->isSearchable() || static::SEARCH_TITLE === null || $table->column(static::SEARCH_TITLE) === null) {
             return [];
@@ -311,7 +406,7 @@ abstract class Resource
      */
     public function title(object $user, object $record, ?array $row = null, ?Table $table = null): ?string
     {
-        $table ??= $this->table()->for($user);
+        $table ??= $this->extendedTable()->for($user);
         if (static::SEARCH_TITLE === null || $table->column(static::SEARCH_TITLE) === null) {
             return null;
         }
@@ -382,7 +477,7 @@ abstract class Resource
     public function create(object $user, array $input, ?object $parent = null, ?string $relation = null): object
     {
         $source = $this->writer();
-        $form = $this->form()->for($user);
+        $form = $this->extendedForm()->for($user);
         [$values, $links] = $form->withoutLinks($form->toCreate($input, $this->hasModel() ? $this->newRecord($user) : null, $user));
         if ($parent !== null) {
             // The relation's own attributes win over the form's: a new order of this customer is this customer's.
@@ -406,7 +501,7 @@ abstract class Resource
     {
         $source = $this->writer();
         $before = $this->snapshot($record);
-        $form = $this->form()->for($user);
+        $form = $this->extendedForm()->for($user);
         [$written, $links] = $form->withoutLinks($form->toUpdate($input, $this->hasModel() ? $record : $this->values($record), $user));
         $source->update($record, $written, $user);
         $form->link($record, $links, $user);
@@ -415,7 +510,7 @@ abstract class Resource
         }
         $after = $this->snapshot($record);
         // A password reads as null before and after: the change is told by a marker, never by its value.
-        foreach ($this->form()->fields() as $field) {
+        foreach ($this->extendedForm()->fields() as $field) {
             if ($field instanceof Password && array_key_exists($field->key, $written)) {
                 $after[$field->key] = Password::CHANGED;
             }
@@ -472,7 +567,7 @@ abstract class Resource
     /** The record as `RecordChanged` carries it: every form field, whoever's change it was. */
     public function snapshot(object $record): array
     {
-        return $this->form()->valuesOf($this->values($record));
+        return $this->extendedForm()->valuesOf($this->values($record));
     }
 
     /** An update or action that changed none of the form's fields isn't a change. */
@@ -529,6 +624,7 @@ abstract class Resource
 
         return [
             ...$this->actions(),
+            ...($this->extension?->take('actions') ?? []),
             ...($deletes === null ? [] : Action::deleting(strtolower(static::label()), $this->softDeletes(), $deletes)),
         ];
     }

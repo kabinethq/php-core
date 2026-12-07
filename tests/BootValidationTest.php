@@ -15,6 +15,7 @@ use Kabinet\Page;
 use Kabinet\Kabinet;
 use Kabinet\Resource;
 use Kabinet\Table\Table;
+use Kabinet\Table\TextColumn;
 use Kabinet\Tests\Fixtures\Products;
 use LogicException;
 
@@ -348,5 +349,21 @@ final class BootValidationTest extends TestCase
         $page::$blocks = $blocks;
 
         (new Kabinet)->resource(Products::class)->page($page::class)->validate();
+    }
+
+    public function test_a_default_sort_names_a_sortable_column(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('`defaultSort` names `name`, which is no sortable column.');
+
+        Table::make()->columns([TextColumn::make('name')])->defaultSort('name', 'desc')->validate('Test', Form::make([]));
+    }
+
+    public function test_a_default_sort_direction_is_asc_or_desc(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('`asc` or `desc`, not `down`');
+
+        Table::make()->defaultSort('name', 'down');
     }
 }

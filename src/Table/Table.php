@@ -34,6 +34,9 @@ final class Table
 
     private bool $paginated = true;
 
+    /** The sort when the client asks for none, as `sort` says it: `id`, `-id`. */
+    private ?string $defaultSort = null;
+
     public static function make(): self
     {
         return new self;
@@ -61,8 +64,21 @@ final class Table
         $table = clone $this;
         $table->columns = array_values(array_filter($this->columns, fn (Column $column) => $column->isVisibleTo($user)));
         $table->filters = array_values(array_filter($this->filters, fn (Filter $filter) => $filter->isVisibleTo($user)));
+        // A column the user can't see doesn't order their list either.
+        if ($this->defaultSort !== null && $table->column(ltrim($this->defaultSort, '-')) === null) {
+            $table->defaultSort = null;
+        }
 
         return $table;
+    }
+
+    /** The order when the client asks for none (`default_sort`), by a sortable column: `->defaultSort('id', 'desc')`. */
+    public function defaultSort(string $column, string $direction = 'asc'): self
+    {
+        in_array($direction, ['asc', 'desc'], true) || throw new LogicException("A table's `defaultSort` direction is `asc` or `desc`, not `{$direction}`.");
+        $this->defaultSort = ($direction === 'desc' ? '-' : '').$column;
+
+        return $this;
     }
 
     /** The page size when the client doesn't ask for one (default 10). */
@@ -138,6 +154,7 @@ final class Table
             ...($this->perPageOptions === null ? [] : ['per_page_options' => $this->perPageOptions]),
             ...($this->refresh === null ? [] : ['refresh' => $this->refresh]),
             ...($this->paginated ? [] : ['paginated' => false]),
+            ...($this->defaultSort === null ? [] : ['default_sort' => $this->defaultSort]),
         ];
     }
 
@@ -188,7 +205,7 @@ final class Table
         return new ListQuery(
             $paged->page,
             $paged->perPage,
-            $list->sort,
+            $list->sort ?? $this->defaultSort,
             $list->search,
             $filters,
             array_map(fn (Column $column) => $column->key, $this->searchable()),
@@ -238,9 +255,10 @@ final class Table
             }
         }
 
-        if ($list->sort !== null) {
-            $descending = str_starts_with($list->sort, '-');
-            $key = $descending ? substr($list->sort, 1) : $list->sort;
+        $sort = $list->sort ?? $this->defaultSort;
+        if ($sort !== null) {
+            $descending = str_starts_with($sort, '-');
+            $key = $descending ? substr($sort, 1) : $sort;
             $column = $this->column($key);
             if ($column?->isSortable()) {
                 $column->sort($query, $descending);
@@ -396,6 +414,9 @@ final class Table
     public function validate(string $where, Form $form, bool $model = true): void
     {
         $fields = array_map(fn (Field $field) => $field->key, $form->fields());
+        if ($this->defaultSort !== null && ! $this->column(ltrim($this->defaultSort, '-'))?->isSortable()) {
+            throw new LogicException("{$where}: `defaultSort` names `".ltrim($this->defaultSort, '-').'`, which is no sortable column.');
+        }
         if ($this->perPageOptions !== null) {
             $sizes = $this->perPageOptions;
             $valid = $sizes !== [] && array_is_list($sizes) && count(array_unique($sizes)) === count($sizes)
@@ -452,6 +473,18 @@ final class Table
     private function searchable(): array
     {
         return array_values(array_filter($this->columns, fn (Column $column) => $column->isSearchable()));
+    }
+
+    /** @return list<string> every column's key, whoever sees it */
+    public function columnKeys(): array
+    {
+        return array_map(fn (Column $column) => $column->key, $this->columns);
+    }
+
+    /** @return list<string> every filter's key, whoever sees it */
+    public function filterKeys(): array
+    {
+        return array_map(fn (Filter $filter) => $filter->key, $this->filters);
     }
 
     /** The column `key` in the full definition, whoever sees it. */

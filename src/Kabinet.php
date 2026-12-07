@@ -43,6 +43,9 @@ final class Kabinet
     /** @var list<Closure(object, Page): bool> checks every page must pass besides its own (`guardPages`) */
     private array $pageGuards = [];
 
+    /** @var array<class-string<\Kabinet\Resource>, Extension> what modules add to resources (`extend`), by resource class */
+    private array $extensions = [];
+
     /** @var (Closure(object): bool)|null who may sign in to the panel (`allow`) */
     private ?Closure $allowed = null;
 
@@ -134,6 +137,7 @@ final class Kabinet
             throw new LogicException("Resource `{$resource}`: FORM_MODE `".$resource::FORM_MODE.'` is not `page`, `modal` or `drawer`.');
         }
         $this->resources[$resource::NAME] = $registered = new $resource;
+        $registered->extendWith($this->extensionOf($resource));
         $registered->deletesFiles();
         foreach ($registered->metrics() as $metric) {
             if (isset($this->metrics[$metric->name])) {
@@ -143,6 +147,27 @@ final class Kabinet
         }
 
         return $this;
+    }
+
+    /**
+     * Adds fields, columns, filters or actions to a resource another module owns, whether it is registered
+     * yet or not (or ever): `$kabinet->extend(ManagerResource::class, fn (Extension $e) => $e->fields(…)->columns(…))`.
+     * The resource places them (`extensionFields` and its siblings), or they go last. They pass the same
+     * access checks as the resource's own.
+     *
+     * @param  class-string<\Kabinet\Resource>  $resource
+     * @param  Closure(Extension): mixed  $add
+     */
+    public function extend(string $resource, Closure $add): self
+    {
+        $this->extensionOf($resource)->addBy($add);
+
+        return $this;
+    }
+
+    private function extensionOf(string $resource): Extension
+    {
+        return $this->extensions[$resource] ??= new Extension;
     }
 
     /** @param  class-string<Page>  $page */
@@ -397,21 +422,22 @@ final class Kabinet
             $this->validateTree($page->layout(), "Page `{$name}`", []);
         }
         foreach ($this->resources as $name => $resource) {
-            $resource->form()->validateDependencies("Resource `{$name}` form");
+            $resource->extendedForm()->validateDependencies("Resource `{$name}` form");
             self::validateMultiples($name, $resource);
-            $resource->table()->validate("Resource `{$name}` table", $resource->form(), $resource->hasModel());
+            $resource->extendedTable()->validate("Resource `{$name}` table", $resource->extendedForm(), $resource->hasModel());
             $resource->hasModel() || self::validateCustom("Resource `{$name}`", $resource);
             $source = $resource->source();
             if (($source instanceof Source\Writes || $source instanceof Source\Deletes) && ! $source instanceof Source\Finds) {
                 throw new LogicException("Resource `{$name}`: its source writes or deletes records it can't find; implement `Finds` too.");
             }
             foreach (array_filter([$resource::SEARCH_TITLE, $resource::SEARCH_SUBTITLE]) as $key) {
-                $resource->table()->column($key) ?? throw new LogicException("Resource `{$name}`: no column `{$key}` for its search hits.");
+                $resource->extendedTable()->column($key) ?? throw new LogicException("Resource `{$name}`: no column `{$key}` for its search hits.");
             }
-            foreach ($resource->actions() as $action) {
+            $resource->checkExtensions("Resource `{$name}`");
+            foreach ($resource->allActions() as $action) {
                 $action->validate("Resource `{$name}`");
             }
-            $resource->infolist()?->validate("Resource `{$name}` infolist", $resource->form(), $resource->table());
+            $resource->infolist()?->validate("Resource `{$name}` infolist", $resource->extendedForm(), $resource->extendedTable());
             foreach ($resource->metrics() as $metric) {
                 $metric->validate("Resource `{$name}` metric `{$metric->name}`");
             }
@@ -432,7 +458,7 @@ final class Kabinet
     /** A many-to-many field (`RelationshipSelect::multiple`) names its model's many-to-many relationship. */
     private static function validateMultiples(string $name, Resource $resource): void
     {
-        foreach ($resource->form()->fields() as $field) {
+        foreach ($resource->extendedForm()->fields() as $field) {
             if ($field instanceof Form\RelationshipSelect && $field->isMultiple()
                 && ! ($resource->hasModel() && (Backend::relations()->many($resource::MODEL, $field->getRelationship()->name)['links'] ?? false))) {
                 throw new LogicException("Resource `{$name}` form field `{$field->key}`: `multiple` needs a many-to-many relationship `{$field->getRelationship()->name}` on the resource's model.");
@@ -450,7 +476,7 @@ final class Kabinet
         foreach ($resource->metrics() as $metric) {
             $metric->hasUsing() || throw new LogicException("{$where} metric `{$metric->name}`: a custom source's metric answers by `using`.");
         }
-        foreach ($resource->form()->fields() as $field) {
+        foreach ($resource->extendedForm()->fields() as $field) {
             $needsModel = $field instanceof Form\FileUpload || ($field instanceof Form\RelationshipSelect && ! $field->getRelationship()->isReference());
             $needsModel && throw new LogicException("{$where} field `{$field->key}`: files and model relationships need a model; pick another resource's records with `to()`.");
         }
@@ -610,7 +636,7 @@ final class Kabinet
             $fail("no action `{$name}` in resource `{$block['resource']}`");
         }
 
-        $table = $resource->table();
+        $table = $resource->extendedTable();
         $filters = [...array_keys($block['filters'] ?? []), ...array_filter([$block['record_filter'] ?? null, $block['master']['filter'] ?? null])];
         foreach ($filters as $key) {
             $table->filter((string) $key) ?? $fail("no filter `{$key}` in resource `{$block['resource']}`");
