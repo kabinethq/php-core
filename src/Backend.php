@@ -17,6 +17,9 @@ use LogicException;
 /**
  * The framework behind the core: its adapter sets the ports once, at boot (`use`).
  *
+ * An app reads the ports (`records()`, `queries()`, `access()`…) where it has no framework service at hand; the
+ * setters are the adapter's (`@internal`): an app configures them through its framework (`config/kabinet.php`).
+ *
  * ponytail: one backend per process, held statically, as declarations (`TextInput::make`) are built
  * with no panel at hand; pass it down from `Kabinet` if two frameworks ever share a process.
  */
@@ -53,6 +56,8 @@ final class Backend
     /**
      * Sets the ports: a boot starts over, so wrappers of an earlier one (`wrapAccess`) are gone. An app
      * booted again, as each test of a framework's suite is, builds its panel and wraps again.
+     *
+     * @internal the adapter's, at boot
      */
     public static function use(Records $records, Queries $queries, Relations $relations, Access $access, Files $files, Queue $queue, Events $events, Notifications $notifications): void
     {
@@ -64,6 +69,8 @@ final class Backend
      * framework's policies. Call it after `use`.
      *
      * @param  Closure(Access): Access  $wrap
+     *
+     * @internal the adapter's, at boot
      */
     public static function wrapAccess(Closure $wrap): void
     {
@@ -71,7 +78,11 @@ final class Backend
         self::$current = new self($now->records, $now->queries, $now->relations, $wrap($now->access), $now->files, $now->queue, $now->events, $now->notifications);
     }
 
-    /** The path the app serves the API under, such as `/kabinet` (the default) or `/admin/api`. */
+    /**
+     * The path the app serves the API under, such as `/kabinet` (the default) or `/admin/api`.
+     *
+     * @internal the adapter's, at boot
+     */
     public static function mount(string $prefix): void
     {
         self::$prefix = '/'.trim($prefix, '/');
@@ -87,6 +98,8 @@ final class Backend
      * switch it; the visual theme it opens in (`name`, a frontend theme plugin's, such as `slate`; `null`:
      * the panel's default) and whether users may pick another. Without a call: the device's look and the
      * default theme, nothing to switch.
+     *
+     * @internal the adapter's, at boot
      */
     public static function theme(string $default, bool $switcher = false, ?string $name = null, bool $picker = false): void
     {
@@ -112,6 +125,8 @@ final class Backend
     /**
      * The zone the panel shows and takes moments in, for every user (`Europe/Kyiv`); a field's own
      * `timezone()` wins. `null`, the default: each user's own zone.
+     *
+     * @internal the adapter's, at boot
      */
     public static function timezone(?string $zone): void
     {
@@ -123,7 +138,11 @@ final class Backend
         return self::$timezone;
     }
 
-    /** The framework's translations of the core's text, and the language of the request (the bootstrap's `locale`). */
+    /**
+     * The framework's translations of the core's text, and the language of the request (the bootstrap's `locale`).
+     *
+     * @internal the adapter's, at boot
+     */
     public static function translateWith(Translator $translator): void
     {
         self::$translator = $translator;
@@ -134,7 +153,11 @@ final class Backend
         return self::$translator ??= new English;
     }
 
-    /** The app's secret key (Laravel's `APP_KEY`, Symfony's `kernel.secret`), which `signature` keys its hashes with. */
+    /**
+     * The app's secret key (Laravel's `APP_KEY`, Symfony's `kernel.secret`), which `signature` keys its hashes with.
+     *
+     * @internal the adapter's, at boot
+     */
     public static function sign(string $key): void
     {
         self::$key = $key;
