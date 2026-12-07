@@ -1,0 +1,467 @@
+<?php
+
+namespace Kabinet\Table;
+
+use InvalidArgumentException;
+use Kabinet\Backend;
+use Kabinet\Dependencies;
+use Kabinet\Form\Field;
+use Kabinet\Form\Form;
+use Kabinet\Scope;
+use Kabinet\Validation\ValidationError;
+use LogicException;
+
+/**
+ * Columns and filters that render a JSON schema and turn the client's list query into a query (`Ports\Queries`).
+ *
+ * The client may sort, search and filter only through what the table declares: an unknown sort or
+ * filter key is a 422, and client values only ever reach the database as bound parameters.
+ */
+final class Table
+{
+    /** @var list<Column> */
+    private array $columns = [];
+
+    /** @var list<Filter> */
+    private array $filters = [];
+
+    private int $perPage = 10;
+
+    /** @var list<int>|null */
+    private ?array $perPageOptions = null;
+
+    private ?int $refresh = null;
+
+    private bool $paginated = true;
+
+    public static function make(): self
+    {
+        return new self;
+    }
+
+    /** @param list<Column> $columns */
+    public function columns(array $columns): self
+    {
+        array_push($this->columns, ...$columns);
+
+        return $this;
+    }
+
+    /** @param list<Filter> $filters */
+    public function filters(array $filters): self
+    {
+        array_push($this->filters, ...$filters);
+
+        return $this;
+    }
+
+    /** The columns and filters `user` may see: the table as they get it, sort it, filter it and sum it. */
+    public function for(object $user): self
+    {
+        $table = clone $this;
+        $table->columns = array_values(array_filter($this->columns, fn (Column $column) => $column->isVisibleTo($user)));
+        $table->filters = array_values(array_filter($this->filters, fn (Filter $filter) => $filter->isVisibleTo($user)));
+
+        return $table;
+    }
+
+    /** The page size when the client doesn't ask for one (default 10). */
+    public function perPage(int $perPage): self
+    {
+        $perPage >= 1 && $perPage <= 100 || throw new LogicException("A table's `perPage` is 1 to 100, as a client's `per_page` is, not {$perPage}.");
+        $this->perPage = $perPage;
+
+        return $this;
+    }
+
+    /**
+     * The page sizes the client offers (`per_page_options`), the table's own among them. Only for the
+     * UI: the client may still ask for any `per_page` up to 100.
+     *
+     * @param  list<int>  $sizes
+     */
+    public function perPageOptions(array $sizes): self
+    {
+        $this->perPageOptions = $sizes;
+
+        return $this;
+    }
+
+    /** The client asks for the page it shows again every `seconds` (at least 2) while it's on screen. */
+    public function refresh(int $seconds): self
+    {
+        $seconds >= 2 || throw new LogicException("A table's `refresh` is at least 2 seconds, not {$seconds}.");
+        $this->refresh = $seconds;
+
+        return $this;
+    }
+
+    /**
+     * `false`: one list of every row, no pages, for a short report (`paginated: false`). A list with more rows
+     * than `Source\Page::LIMIT` is refused, not cut short.
+     */
+    public function paginated(bool $paginated = true): self
+    {
+        $this->paginated = $paginated;
+
+        return $this;
+    }
+
+    public function isPaginated(): bool
+    {
+        return $this->paginated;
+    }
+
+    /** The page size `list` asks for, or the table's own; null for a table without pages. */
+    public function pageSize(ListQuery $list): ?int
+    {
+        return $this->paginated ? $list->perPage ?? $this->perPage : null;
+    }
+
+    /** `list` with its page as the source reads it: the page size the table allows (`pageSize`), page 1 when there are no pages. */
+    public function paging(ListQuery $list): ListQuery
+    {
+        $perPage = $this->pageSize($list);
+
+        return new ListQuery($perPage === null ? 1 : $list->page, $perPage, $list->sort, $list->search, $list->filter);
+    }
+
+    /** `resource` locates the options endpoint of relationship filters. */
+    public function schema(string $resource): array
+    {
+        return [
+            'columns' => array_map(fn (Column $column) => $column->schema(), $this->columns),
+            'filters' => array_map(fn (Filter $filter) => $filter->schema($resource), $this->filters),
+            'searchable' => $this->isSearchable(),
+            'per_page' => $this->perPage,
+            ...($this->perPageOptions === null ? [] : ['per_page_options' => $this->perPageOptions]),
+            ...($this->refresh === null ? [] : ['refresh' => $this->refresh]),
+            ...($this->paginated ? [] : ['paginated' => false]),
+        ];
+    }
+
+    /**
+     * The client's list query checked for a source that queries by itself (`Source\Lists`), as `apply`
+     * checks it for a model's: every problem at once, as a 422 keyed by parameter. The source gets it
+     * with the filters' values parsed, its page (`paging`), and what the table searches and sums.
+     *
+     * @throws ValidationError
+     */
+    public function resolve(ListQuery $list, object $user): ListQuery
+    {
+        $errors = [];
+        if ($list->search !== null && ! $this->isSearchable()) {
+            $errors['search'] = "This table can't be searched.";
+        }
+
+        $filters = [];
+        foreach ($this->parentsFirst($list->filter) as $key => $value) {
+            $filter = $this->filter((string) $key);
+            if ($filter === null) {
+                $errors["filter.$key"] = "There is no filter `$key`.";
+
+                continue;
+            }
+            if ($value === null) {
+                continue;
+            }
+            $parents = array_filter($filter->dependencies(), fn (string $parent) => ! isset($errors["filter.$parent"]));
+            try {
+                $filters[$key] = $filter->parse($value, Dependencies::of($list->filter, $parents));
+            } catch (InvalidArgumentException $invalid) {
+                $errors["filter.$key"] = $invalid->getMessage();
+            }
+        }
+
+        $sort = $list->sortKey();
+        if ($sort !== null && ! $this->column($sort)?->isSortable()) {
+            $errors['sort'] = "Can't sort by `$sort`.";
+        }
+
+        if ($errors) {
+            throw ValidationError::withMessages($errors);
+        }
+        $paged = $this->paging($list);
+        $summaries = array_filter(array_map(fn (Column $column) => $column->summaries(), array_column($this->columns, null, 'key')));
+
+        return new ListQuery(
+            $paged->page,
+            $paged->perPage,
+            $list->sort,
+            $list->search,
+            $filters,
+            array_map(fn (Column $column) => $column->key, $this->searchable()),
+            $summaries,
+        );
+    }
+
+    /**
+     * Narrows `query` by the client's search and filters and orders it by the client's sort.
+     * Every problem is reported at once, as a 422 keyed by parameter (`sort`, `filter.color`).
+     * `user` is who lists: related titles and relationship filters go through their scope.
+     *
+     * @throws ValidationError
+     */
+    public function apply(object $query, ListQuery $list, object $user): object
+    {
+        $queries = Backend::queries();
+        $errors = [];
+
+        if ($list->search !== null) {
+            $columns = array_map(fn (Column $column) => $column->key, $this->searchable());
+            if ($columns === []) {
+                $errors['search'] = "This table can't be searched.";
+            } else {
+                // A related column through the related scope of `user`, or the record whose key is the term exactly.
+                $queries->search($query, $list->search, $columns, fn (object $related) => Scope::of($user, $related));
+            }
+        }
+
+        foreach ($this->parentsFirst($list->filter) as $key => $value) {
+            $filter = $this->filter((string) $key);
+            if ($filter === null) {
+                $errors["filter.$key"] = "There is no filter `$key`.";
+
+                continue;
+            }
+            // A blank control arrives as null (the adapter cleans the query string): no filter.
+            if ($value === null) {
+                continue;
+            }
+            // An invalid parent narrows nothing: its own error is the one to show.
+            $parents = array_filter($filter->dependencies(), fn (string $parent) => ! isset($errors["filter.$parent"]));
+            try {
+                $filter->narrow($query, $value, $user, Dependencies::of($list->filter, $parents));
+            } catch (InvalidArgumentException $invalid) {
+                $errors["filter.$key"] = $invalid->getMessage();
+            }
+        }
+
+        if ($list->sort !== null) {
+            $descending = str_starts_with($list->sort, '-');
+            $key = $descending ? substr($list->sort, 1) : $list->sort;
+            $column = $this->column($key);
+            if ($column?->isSortable()) {
+                $column->sort($query, $descending);
+            } else {
+                $errors['sort'] = "Can't sort by `$key`.";
+            }
+        }
+        // The key last, so rows with equal sort values keep their page across requests.
+        $queries->orderByKey($query);
+
+        foreach ($this->columns as $column) {
+            $column->relationship()?->eagerLoad($query, $user);
+        }
+
+        if ($errors) {
+            throw ValidationError::withMessages($errors);
+        }
+
+        return $query;
+    }
+
+    /**
+     * `{ "price": { "sum": 1234, "avg": 61.7 } }` over every row `query` matches, not just one page.
+     *
+     * ponytail: one query per summary; select all aggregates in one query if tables grow many.
+     */
+    public function summaries(object $query): object
+    {
+        $query = Backend::queries()->unordered($query);
+        $all = [];
+        foreach ($this->columns as $column) {
+            foreach ($column->summaries() as $summary) {
+                $all[$column->key][$summary->value] = $summary->compute($query, $column->key);
+            }
+        }
+
+        // An object even when empty: the protocol's `summaries` is a map.
+        return (object) $all;
+    }
+
+    /**
+     * A list row: its `values` for the table's columns, related titles and computed values included,
+     * and the columns' text for them (`display`, absent without any). `attributes`: the record's
+     * values as its source reads them, so a model's hidden columns never leak; `titles`: the
+     * titles of records other resources hold (`Column::to`), by column and key (`Relationship::titles`).
+     */
+    public function row(object $record, array $attributes, array $titles = []): array
+    {
+        $row = [];
+        $display = [];
+        foreach ($this->columns as $column) {
+            $relationship = $column->relationship();
+            if ($column->isComputed()) {
+                $row[$column->key] = $column->compute($record);
+            } elseif ($relationship?->isReference()) {
+                $row[$column->key] = $titles[$column->key][(string) ($attributes[$column->key] ?? '')] ?? null;
+            } elseif ($relationship) {
+                $row[$column->key] = $relationship->title($record);
+            } elseif (array_key_exists($column->key, $attributes)) {
+                $row[$column->key] = $attributes[$column->key];
+            } else {
+                continue;
+            }
+            $text = $column->displayOf($row[$column->key], $record);
+            if ($text !== null) {
+                $display[$column->key] = $text;
+            }
+        }
+
+        return ['values' => $row, ...($display === [] ? [] : ['display' => $display])];
+    }
+
+    /**
+     * The titles the columns that show another resource's records (`Column::to`) show for `rows`
+     * (their `attributes`), by column and key: one `findMany` per column for the whole list.
+     *
+     * @param  list<array>  $rows
+     * @return array<string, array<string, mixed>>
+     */
+    public function titles(array $rows, object $user): array
+    {
+        $titles = [];
+        foreach ($this->columns as $column) {
+            $relationship = $column->relationship();
+            if ($relationship?->isReference()) {
+                $keys = array_map('strval', array_filter(array_column($rows, $column->key), fn ($key) => $key !== null));
+                $titles[$column->key] = $relationship->titles(array_values(array_unique($keys)), $user);
+            }
+        }
+
+        return $titles;
+    }
+
+    /** One record's value in column `key`, as its list row has it: the related record loaded for it alone. */
+    public function value(string $key, object $record, array $attributes, object $user): mixed
+    {
+        $column = $this->column($key);
+        $relationship = $column?->relationship();
+        if ($column === null) {
+            return null;
+        }
+        if ($column->isComputed()) {
+            return $column->compute($record);
+        }
+        if ($relationship?->isReference()) {
+            $related = $attributes[$key] ?? null;
+
+            return $related === null ? null : $relationship->titles([(string) $related], $user)[(string) $related] ?? null;
+        }
+        if ($relationship) {
+            $relationship->load($record, $user);
+
+            return $relationship->title($record);
+        }
+
+        return $attributes[$key] ?? null;
+    }
+
+    /** The relationship filter `key`, whose options the client may fetch. */
+    public function relationship(string $key): ?SelectFilter
+    {
+        $filter = $this->filter($key);
+
+        return $filter instanceof SelectFilter && $filter->getRelationship() ? $filter : null;
+    }
+
+    /**
+     * `filters` with those that depend on others last, so their parents' errors are known by then.
+     *
+     * ponytail: one level; a chain of dependent filters needs a topological order.
+     */
+    private function parentsFirst(array $filters): array
+    {
+        $dependent = fn ($key) => ($this->filter((string) $key)?->dependencies() ?? []) !== [];
+
+        return [...array_filter($filters, fn ($key) => ! $dependent($key), ARRAY_FILTER_USE_KEY), ...array_filter($filters, $dependent, ARRAY_FILTER_USE_KEY)];
+    }
+
+    /**
+     * The startup check: `depends_on` names filters of this table, with no cycle, a column's
+     * `filter` is one of them, a column's `edit` is a field of `form`, and only the app's own queries reach a
+     * computed column. `where` names the table in the message. Without a `model` (a custom source), nothing
+     * may need a model's query: a filter's own `query`, a relationship filter or column.
+     */
+    public function validate(string $where, Form $form, bool $model = true): void
+    {
+        $fields = array_map(fn (Field $field) => $field->key, $form->fields());
+        if ($this->perPageOptions !== null) {
+            $sizes = $this->perPageOptions;
+            $valid = $sizes !== [] && array_is_list($sizes) && count(array_unique($sizes)) === count($sizes)
+                && array_filter($sizes, fn ($size) => is_int($size) && $size >= 1 && $size <= 100) === $sizes;
+            $valid || throw new LogicException("{$where}: `per_page_options` are distinct page sizes 1..100.");
+            in_array($this->perPage, $sizes, true) || throw new LogicException("{$where}: `per_page_options` lack `per_page` {$this->perPage}.");
+        }
+        $graph = [];
+        foreach ($this->filters as $filter) {
+            $filter->validate($where);
+            $needsModel = $filter->hasQuery() || $filter instanceof TrashedFilter || ($filter instanceof SelectFilter && $filter->getRelationship() !== null);
+            if (! $model && $needsModel) {
+                throw new LogicException("{$where} filter `{$filter->key}`: a custom source gets the filter's value in its list query; `query`, `relationship` and the trashed filter narrow a model's query only.");
+            }
+            if ($this->column($filter->key)?->isComputed() && ! $filter->hasQuery()) {
+                throw new LogicException("{$where} filter `{$filter->key}`: a computed column is filtered only by the filter's own `query`.");
+            }
+            $graph[$filter->key] = $filter->dependencies();
+        }
+        Dependencies::validate($graph, $where, 'filter');
+        foreach ($this->columns as $column) {
+            $relationship = $column->relationship();
+            $relationship?->validate("{$where} column `{$column->key}`");
+            if (! $model && $relationship !== null && ! $relationship->isReference()) {
+                throw new LogicException("{$where} column `{$column->key}`: a custom source's column shows another resource's record with `to()`, not a model's relationship.");
+            }
+            // A computed value has no column in the database: only the app's own query can sort by it.
+            $queried = ($column->isSortable() && ! $column->sortsByQuery()) || $column->isSearchable() || $column->summaries() !== [];
+            if ($column->isComputed() && $queried) {
+                throw new LogicException("{$where} column `{$column->key}`: a computed column sorts only by its own query, and can't be searched or summarized.");
+            }
+            $key = $column->getFilter();
+            if ($key !== null && $this->filter($key) === null) {
+                throw new LogicException("{$where} column `{$column->key}`: no filter `{$key}` to show.");
+            }
+            $field = $column->getEdit();
+            if ($field !== null && ! in_array($field, $fields, true)) {
+                throw new LogicException("{$where} column `{$column->key}`: edit names unknown field `{$field}`.");
+            }
+        }
+    }
+
+    /** Whether the table has a search box: some column is searchable. */
+    public function isSearchable(): bool
+    {
+        return $this->searchable() !== [];
+    }
+
+    /** @return list<Column> */
+    private function searchable(): array
+    {
+        return array_values(array_filter($this->columns, fn (Column $column) => $column->isSearchable()));
+    }
+
+    /** The column `key` in the full definition, whoever sees it. */
+    public function column(string $key): ?Column
+    {
+        foreach ($this->columns as $column) {
+            if ($column->key === $key) {
+                return $column;
+            }
+        }
+
+        return null;
+    }
+
+    /** The filter called `key` in the full definition, whoever sees it. */
+    public function filter(string $key): ?Filter
+    {
+        foreach ($this->filters as $filter) {
+            if ($filter->key === $key) {
+                return $filter;
+            }
+        }
+
+        return null;
+    }
+}

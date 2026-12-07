@@ -1,0 +1,40 @@
+<?php
+
+namespace Kabinet\Ports;
+
+use Kabinet\Http\UploadedFile;
+
+/** The panel's disk: record files, uploads waiting for a save, downloads, files actions write. Paths are the disk's. */
+interface Files
+{
+    /** Keeps `file` as `name` for `field` of `record` (a new one too) and `user`, until a save takes it. Returns its id. */
+    public function upload(UploadedFile $file, string $name, object $user, object $record, string $field): string;
+
+    /** Whether `id` is an untaken upload of `user` for `field` of `record`; locked until the transaction ends. */
+    public function available(string $id, object $user, object $record, string $field): bool;
+
+    /** Takes an upload `available` vouched for and returns its file's path, now the caller's to keep. */
+    public function take(string $id): string;
+
+    /** Deletes the uploads no save took before `before`, files and all; returns how many. */
+    public function prune(\DateTimeInterface $before): int;
+
+    public function exists(string $path): bool;
+
+    /** The file's first `bytes` bytes. */
+    public function head(string $path, int $bytes): string;
+
+    public function put(string $path, string $contents): void;
+
+    /** @return list<string> the files in `directory` */
+    public function files(string $directory): array;
+
+    /** @param  list<string>  $paths */
+    public function delete(array $paths): void;
+
+    /** Writes `stream` (open for reading) to `path`, creating its directories. */
+    public function writeStream(string $path, mixed $stream): void;
+
+    /** @return resource the file, open for reading; the caller closes it */
+    public function readStream(string $path): mixed;
+}

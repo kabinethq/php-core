@@ -1,0 +1,463 @@
+<?php
+
+namespace Kabinet\Form;
+
+use Kabinet\Backend;
+use Kabinet\Dependencies;
+use Kabinet\Key;
+use Kabinet\Validation\Rule;
+use Kabinet\Validation\ValidationError;
+use Kabinet\Validation\Validator;
+use LogicException;
+
+/** An ordered list of fields that renders a schema, validates input, reads and writes records. */
+final class Form
+{
+    /**
+     * @param  list<Field>  $fields
+     * @param  list<Field>  $all  every field, those the user can't see too: a sync rule reads their values
+     * @param  list<string>  $readonly  keys of the fields the user sees but can't change
+     * @param  array<string, mixed>  $defaults  what a create stores for fields the user can't write
+     */
+    private function __construct(
+        private readonly array $fields,
+        private readonly array $all,
+        private readonly array $readonly = [],
+        private readonly array $defaults = [],
+    ) {}
+
+    /** @param list<Field> $fields */
+    public static function make(array $fields): self
+    {
+        return new self($fields, $fields);
+    }
+
+    /** The fields `user` may see, and which of them they may change: the form as they get it, read it and write it. */
+    public function for(object $user): self
+    {
+        $fields = array_values(array_filter($this->fields, fn (Field $field) => $field->isVisibleTo($user)));
+        $readonly = array_filter($fields, fn (Field $field) => $field->isReadonlyFor($user));
+
+        $defaults = [];
+        foreach ($this->fields as $field) {
+            if ($field->hasDefault() && (! $field->isVisibleTo($user) || $field->isReadonlyFor($user))) {
+                $defaults[$field->key] = $field->defaultValue();
+            }
+        }
+
+        return new self($fields, $this->all, array_values(array_map(fn (Field $field) => $field->key, $readonly)), $defaults);
+    }
+
+    public function schema(string $resource): array
+    {
+        return array_map(function (Field $field) use ($resource) {
+            $schema = $field->schema($resource);
+            if ($this->isReadonly($field)) {
+                $schema['props']['readonly'] = true;
+            }
+
+            return $schema;
+        }, $this->fields);
+    }
+
+    /** @return list<Field> */
+    public function fields(): array
+    {
+        return $this->fields;
+    }
+
+    /** The relationship field `key`, whose options the client may fetch. */
+    public function relationship(string $key): ?RelationshipSelect
+    {
+        $field = $this->field($key);
+
+        return $field instanceof RelationshipSelect ? $field : null;
+    }
+
+    /** The file field `key`, whose files the client may upload and fetch. */
+    public function file(string $key): ?FileUpload
+    {
+        $field = $this->field($key);
+
+        return $field instanceof FileUpload ? $field : null;
+    }
+
+    /** The field `key`, if the form has it. */
+    public function field(string $key): ?Field
+    {
+        foreach ($this->fields as $field) {
+            if ($field->key === $key) {
+                return $field;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<string> the paths of `record`'s files, on the panel's disk */
+    public function files(object $record): array
+    {
+        $files = array_filter($this->fields, fn (Field $field) => $field instanceof FileUpload);
+        $stored = Backend::records()->stored($record);
+
+        return array_values(array_filter(array_map(fn (Field $field) => $stored[$field->key] ?? null, $files)));
+    }
+
+    /**
+     * The startup check: `depends_on` and `visible_when` name fields of this form, with no cycle.
+     * `where` names the form in the message, such as "Resource `orders` form".
+     */
+    public function validateDependencies(string $where): void
+    {
+        $graph = [];
+        foreach ($this->fields as $field) {
+            $field->validate($where);
+            $graph[$field->key] = $field->reads();
+        }
+        Dependencies::validate($graph, $where, 'field');
+        $this->validateSync($where);
+    }
+
+    /** A sync rule's `sync_on`: other fields of this form, at least one. Unlike `depends_on` a cycle is fine: states never cascade. */
+    private function validateSync(string $where): void
+    {
+        $keys = array_map(fn (Field $field) => $field->key, $this->fields);
+        foreach (array_filter($this->fields, fn (Field $field) => $field->hasSync()) as $field) {
+            $fail = fn (string $why) => throw new LogicException("{$where} field `{$field->key}`: {$why}.");
+            $field->syncOn() === [] && $fail('`sync_on` names no field');
+            in_array($field->key, $field->syncOn(), true) && $fail('`sync_on` names the field itself');
+            foreach (array_diff($field->syncOn(), $keys) as $unknown) {
+                $fail("no field `{$unknown}` to sync on");
+            }
+        }
+    }
+
+    /**
+     * The state of every field with a sync rule (`Field::sync`) for the form's values: the record with
+     * the writable fields of `input` on top (a new record: the defaults instead). The field's own
+     * `readonly` (from the user's rights) and `required` hold too; `value` only with the rule's own `readonly`.
+     *
+     * @return array<string, array{readonly: bool, required: bool, value?: mixed}>
+     */
+    public function states(array $input, object $record, object $user): array
+    {
+        return $this->statesOf($this->fields, $input, $this->storedOf($record), $user);
+    }
+
+    /** `states` for a custom source's record, by its values (`Finds::values`); null: a new record. */
+    public function statesFor(array $input, ?array $current, object $user): array
+    {
+        return $this->statesOf($this->fields, $input, $current === null ? $this->defaults : self::presentValues($current, $this->all), $user);
+    }
+
+    /** What a sync rule reads as the record's: its values as the client gets them, the defaults for a new one. */
+    private function storedOf(object $record): array
+    {
+        return Backend::records()->exists($record) ? self::present($record, $this->all) : $this->defaults;
+    }
+
+    /**
+     * `states` of `fields`. A save takes every field's, those hidden from the user too: a rule's
+     * `value` is the server's, and a save by someone who can't see the field mustn't leave the
+     * record outside the rule.
+     *
+     * @param  list<Field>  $fields
+     * @return array<string, array{readonly: bool, required: bool, value?: mixed}>
+     */
+    private function statesOf(array $fields, array $input, array $stored, object $user): array
+    {
+        $values = [...$stored, ...$this->writableIn($input)];
+
+        $states = [];
+        foreach (array_filter($fields, fn (Field $field) => $field->hasSync()) as $field) {
+            $states[$field->key] = $this->state($field, $field->synced($values, $user));
+        }
+
+        return $states;
+    }
+
+    /** @return array{readonly: bool, required: bool, value?: mixed} */
+    private function state(Field $field, array $rule): array
+    {
+        $state = [
+            'readonly' => $this->isReadonly($field) || ($rule['readonly'] ?? false) === true,
+            'required' => $field->isRequired() || ($rule['required'] ?? false) === true,
+        ];
+        if (($rule['readonly'] ?? false) === true && array_key_exists('value', $rule)) {
+            $state['value'] = $rule['value'];
+        }
+
+        return $state;
+    }
+
+    /**
+     * Checks `input` as a create (a new `record`) or an update would, and returns what to write.
+     *
+     * A create checks every field, so `required` catches missing ones. An update is partial: it
+     * checks the fields present in `input`, and those that read one of them (`depends_on`,
+     * `visible_when`), against the record with the changes applied. A field `visible_when` hides
+     * isn't checked and is written as null. `user` is whose input it is: a relationship field
+     * accepts only what they may see.
+     *
+     * Sync rules (`states`) come first. A field they make read-only ignores its input and stores the
+     * rule's `value`, if it gives one, even a field the user can't see or write. One they make required is checked as a field that reads its
+     * `sync_on` would be: an update that changes none of them leaves it alone.
+     *
+     * @throws ValidationError
+     */
+    public function validate(array $input, object $record, object $user): array
+    {
+        return $this->checked($input, $this->storedOf($record), self::present($record, $this->all), ! Backend::records()->exists($record), $record, $user);
+    }
+
+    /**
+     * `validate` for a custom source's record (`Source\Writes`): `current` is its values (`Finds::values`),
+     * null for a new one. With no model to ask, no column is required or unique by itself: `required` says so.
+     *
+     * @throws ValidationError
+     */
+    public function validateValues(array $input, ?array $current, object $user): array
+    {
+        $stored = $current === null ? $this->defaults : self::presentValues($current, $this->all);
+
+        return $this->checked($input, $stored, $stored, $current === null, null, $user);
+    }
+
+    /**
+     * `validate`'s checks. `stored`: the record's values a sync rule reads (`statesOf`); `present`: those the
+     * checks read under the changes; `record`: the model, or null for a custom source's record.
+     */
+    private function checked(array $input, array $stored, array $present, bool $creating, ?object $record, object $user): array
+    {
+        $states = $this->statesOf($this->all, $input, $stored, $user);
+        $held = array_filter($states, fn (array $state) => $state['readonly']);
+        $required = array_keys(array_filter($states, fn (array $state) => $state['required']));
+        $input = array_diff_key($input, $held);
+
+        $changes = $this->writableIn($input);
+        // Every field's, hidden ones too, as `statesOf` reads them: a parent the user can't see still decides
+        // what shows and what may be picked. Only the checks read these; what's written is `changes`.
+        $values = [...$present, ...$changes];
+        $shown = array_filter($this->writable(), fn (Field $field) => $field->isShownFor($values));
+        $checked = array_filter($shown, fn (Field $field) => ! isset($held[$field->key]) && ($creating || array_key_exists($field->key, $changes)
+            || array_intersect([...$field->reads(), ...$field->syncOn()], array_keys($changes)) !== []));
+        // One checked only because it reads a change holds its stored value as the client sees it, not input.
+        $reread = $creating ? [] : array_values(array_diff(array_map(fn (Field $field) => $field->key, $checked), array_keys($changes)));
+        // A create checks what came, as before: a field the model fills itself isn't required of the user.
+        self::check($checked, $creating ? $input : $values, $values, $record, $user, $required, $reread, $creating);
+
+        $hidden = array_filter($this->writable(), fn (Field $field) => ! in_array($field, $shown, true));
+        $ruled = array_map(fn (array $state) => $state['value'], array_filter($held, fn (array $state) => array_key_exists('value', $state)));
+
+        return [...$changes, ...array_fill_keys(array_map(fn (Field $field) => $field->key, $hidden), null), ...$ruled];
+    }
+
+    /**
+     * An action's `values`, checked as a create checks a record: the writable fields' values only,
+     * so a handler never sees a value the form doesn't declare (mass-assignment guard) or one the
+     * user may not write. A field `visible_when` hides is neither checked nor passed on.
+     *
+     * @throws ValidationError
+     */
+    public function accept(array $values, object $user): array
+    {
+        $values = $this->writableIn($values);
+        $shown = array_values(array_filter($this->writable(), fn (Field $field) => $field->isShownFor($values)));
+        self::check($shown, $values, $values, null, $user);
+
+        return array_intersect_key($values, array_flip(array_map(fn (Field $field) => $field->key, $shown)));
+    }
+
+    /**
+     * Checks `data` against `fields`: every field, as a create does. `record` is the model the
+     * fields edit, or null for fields that belong to no column, such as an action's form. `values`
+     * are the form's values, which dependent fields' options are computed from. `required`: keys of
+     * fields a sync rule makes required. `reread`: keys of fields whose value is the stored one, not
+     * the user's: only whether they're required and still an option is theirs to answer for.
+     *
+     * @param  list<Field>  $fields
+     * @param  list<string>  $required
+     * @param  list<string>  $reread
+     *
+     * @throws ValidationError
+     */
+    private static function check(array $fields, array $data, array $values, ?object $record, object $user, array $required = [], array $reread = [], bool $creating = true): void
+    {
+        $records = Backend::records();
+        // A field of no column (an action's) may be left empty: `required` is what asks for a value.
+        $nullable = $record ? $records->nullable($record) : array_fill_keys(array_map(fn (Field $field) => $field->key, $fields), true);
+        $own = fn (Field $field) => ! in_array($field->key, $reread, true);
+
+        $rules = [];
+        $labels = [];
+        foreach ($fields as $field) {
+            // Presets and model defaults are already set on a new record; any other NOT NULL column must come from
+            // input. A key that is no column (a model's accessor, such as a user's roles) is the model's to handle.
+            $requiredByModel = $record && $creating && ($nullable[$field->key] ?? true) === false && ! $records->has($record, $field->key);
+            $alsoRequired = $requiredByModel || in_array($field->key, $required, true);
+            $rules[$field->key] = $own($field) ? $field->rules($record, $alsoRequired, $user)
+                : ($field->isRequired() || $alsoRequired ? [Rule::required()] : []);
+            $labels[$field->key] = $field->labelText();
+        }
+        $errors = Validator::errors($data, $rules, $labels, $nullable);
+
+        // Types are checked after every rule, and only for fields whose rules passed, as in Rust:
+        // so a field shows one message, and type messages come after rule messages.
+        foreach ($fields as $field) {
+            if (isset($errors[$field->key]) || ! array_key_exists($field->key, $data) || ! $own($field)) {
+                continue;
+            }
+            $message = $field->typeError($data[$field->key], $record, $nullable[$field->key] ?? false);
+            if ($message !== null) {
+                $errors[$field->key] = [$message];
+            }
+        }
+
+        // A repeater's rows only once the list itself is valid: a broken list is one error, not one per row.
+        foreach ($fields as $field) {
+            if ($field instanceof Repeater && $own($field) && ! isset($errors[$field->key]) && is_array($data[$field->key] ?? null)) {
+                $errors += $field->rowErrors($data[$field->key], $user);
+            }
+        }
+
+        // Dependencies last: a value is matched against its parents' only when it and they are valid.
+        foreach ($fields as $field) {
+            $value = $data[$field->key] ?? null;
+            if (isset($errors[$field->key]) || $value === null || $value === '' || $field->dependencies() === []
+                || array_intersect($field->dependencies(), array_keys($errors)) !== []) {
+                continue;
+            }
+            if (! $field->isOptionFor($value, Dependencies::of($values, $field->dependencies()), $record, $user)) {
+                $errors[$field->key] = ["The selected {$field->labelText()} is invalid."];
+            }
+        }
+
+        if ($errors) {
+            throw new ValidationError($errors);
+        }
+    }
+
+    /**
+     * The record's key and its values for this form's fields only, as the client gets them.
+     * Reads through `Records::values`, so the model's hidden columns never leak.
+     */
+    public function read(object $record): array
+    {
+        return [Backend::records()->keyName($record) => Key::of($record), ...$this->values($record)];
+    }
+
+    /** The record's values for this form's fields, as the client gets them, without its key. */
+    public function values(object $record): array
+    {
+        return self::present($record, $this->fields);
+    }
+
+    /** `values` from a record's values as its source reads them (`Finds::values`). */
+    public function valuesOf(array $attributes): array
+    {
+        return self::presentValues($attributes, $this->fields);
+    }
+
+    /**
+     * The model's values for `fields`, as the client gets them.
+     *
+     * @param  list<Field>  $fields
+     */
+    private static function present(object $record, array $fields): array
+    {
+        return self::presentValues(Backend::records()->values($record), $fields);
+    }
+
+    /** @param  list<Field>  $fields */
+    private static function presentValues(array $attributes, array $fields): array
+    {
+        $values = [];
+        foreach ($fields as $field) {
+            if (array_key_exists($field->key, $attributes)) {
+                $values[$field->key] = $field->present($attributes[$field->key]);
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * What a create from `input` writes (`Source\Writes::create`): the defaults of the fields the user
+     * can't write, then the checked input as the columns store it. Keys that aren't writable form fields
+     * are ignored (mass-assignment guard). `record`: a model's new record, which may already hold
+     * server-owned columns (presets); null for a custom source.
+     *
+     * @throws ValidationError
+     */
+    public function toCreate(array $input, ?object $record, object $user): array
+    {
+        if ($record === null) {
+            return [...$this->defaults, ...$this->stored($this->validateValues($input, null, $user), null)];
+        }
+        // Set first, as presets are: validation then doesn't ask the user for what they can't write.
+        Backend::records()->fill($record, $this->defaults);
+
+        return [...$this->defaults, ...$this->stored($this->validate($input, $record, $user), $record)];
+    }
+
+    /**
+     * What an update from `input` writes (`Source\Writes::update`): the writable fields present in it,
+     * checked, as the columns store them. `record`: the model, or a custom source's record's values.
+     *
+     * @throws ValidationError
+     */
+    public function toUpdate(array $input, object|array $record, object $user): array
+    {
+        return is_array($record)
+            ? $this->stored($this->validateValues($input, $record, $user), null)
+            : $this->stored($this->validate($input, $record, $user), $record);
+    }
+
+    /**
+     * Valid `values` as the columns store them: a file field's upload becomes its path (`FileUpload::store`),
+     * a repeater's rows keep their declared keys only (`Repeater::store`), a checkbox list's ticks go in
+     * the options' order (`CheckboxList::store`), and a null or blank password isn't written at all.
+     */
+    private function stored(array $values, ?object $record): array
+    {
+        foreach ($this->fields as $field) {
+            if (! array_key_exists($field->key, $values)) {
+                continue;
+            }
+            if ($field instanceof FileUpload) {
+                $values[$field->key] = $field->store($values[$field->key], $record ?? throw new LogicException("Field `{$field->key}`: a file field needs a model resource."));
+            }
+            if ($field instanceof Repeater || $field instanceof CheckboxList) {
+                $values[$field->key] = $field->store($values[$field->key]);
+            }
+            // The form never shows the stored one, so an untouched password field comes back empty.
+            if ($field instanceof Password && ($values[$field->key] ?? '') === '') {
+                unset($values[$field->key]);
+            }
+        }
+
+        return $values;
+    }
+
+    private function isReadonly(Field $field): bool
+    {
+        return in_array($field->key, $this->readonly, true);
+    }
+
+    /**
+     * The fields the user may change. A read-only one is left out of writes as if it weren't in the
+     * form: the client sends whatever its control holds, and that isn't the user's mistake.
+     *
+     * @return list<Field>
+     */
+    private function writable(): array
+    {
+        return array_values(array_filter($this->fields, fn (Field $field) => ! $this->isReadonly($field)));
+    }
+
+    /** The values in `input` for writable fields only. */
+    private function writableIn(array $input): array
+    {
+        return array_intersect_key($input, array_flip(array_map(fn (Field $field) => $field->key, $this->writable())));
+    }
+}

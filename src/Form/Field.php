@@ -1,0 +1,300 @@
+<?php
+
+namespace Kabinet\Form;
+
+use Closure;
+use InvalidArgumentException;
+use Kabinet\Backend;
+use Kabinet\CustomComponent;
+use Kabinet\Label;
+use Kabinet\Validation\Rule;
+use Kabinet\Visibility;
+
+/**
+ * A form field bound to a model column. It validates its own input (`rules`, then `typeError`), the
+ * same under every framework.
+ *
+ * Each builder method the client sees in the schema (`required`, `maxLength`, `min`) also adds the
+ * matching validation rule, so the schema can't promise a check the server skips.
+ */
+abstract class Field
+{
+    use CustomComponent, Visibility;
+
+    /** Completes "The Price field must be ...". */
+    protected const EXPECTS = '';
+
+    protected array $props = [];
+
+    /** @var list<Rule> in the order the builder methods were called */
+    protected array $rules = [];
+
+    private bool $required = false;
+
+    private bool $unique = false;
+
+    /** The model whose column it is, for a form of no model. */
+    private ?string $uniqueIn = null;
+
+    /** @var (Closure(object): bool)|null */
+    private ?Closure $readonly = null;
+
+    /** @var (Closure(array, object): array)|null */
+    private ?Closure $sync = null;
+
+    final public function __construct(public readonly string $key) {}
+
+    /** Labelled from its key until `label()` says otherwise (`Label::from`). */
+    public static function make(string $key): static
+    {
+        return (new static($key))->label(Label::from($key));
+    }
+
+    public function label(string $label): static
+    {
+        return $this->prop('label', $label);
+    }
+
+    /** Must be present and not blank, on create and whenever an update sends it. */
+    public function required(): static
+    {
+        $this->required = true;
+        $this->rules[] = Rule::required();
+
+        return $this->prop('required', true);
+    }
+
+    /**
+     * No other record may have this value. Server-only: not in the schema. `model` names whose column
+     * it is for a form of no model, such as an action's that creates a record.
+     */
+    public function unique(?string $model = null): static
+    {
+        $this->unique = true;
+        $this->uniqueIn = $model;
+
+        return $this;
+    }
+
+    /**
+     * Users for whom `readonly` holds see the field (`props.readonly`) but can't change it, such as
+     * `->readonly(fn (User $user) => $user->role !== Role::Editor)`. Their input for it is ignored, not validated.
+     *
+     * @param  Closure(object): bool  $readonly  takes the user
+     */
+    public function readonly(Closure $readonly): static
+    {
+        $this->readonly = $readonly;
+
+        return $this;
+    }
+
+    public function isReadonlyFor(object $user): bool
+    {
+        // Fails closed as the other gates do: only a real `false` lets the user write.
+        return $this->readonly !== null && ($this->readonly)($user) !== false;
+    }
+
+    public function isRequired(): bool
+    {
+        return $this->required;
+    }
+
+    /**
+     * A state only the server can tell, from the form's values and the user: `rule` may read the
+     * database, and returns any of `readonly`, `required` and `value` (what a read-only field stores),
+     * such as `['readonly' => true, 'value' => false]`. `on`: the fields whose change changes it
+     * (`props.sync_on`); the client asks again when they change. A save applies it too (`Form::states`).
+     *
+     * @param  list<string>  $on
+     * @param  Closure(array<string, mixed>, object): array{readonly?: bool, required?: bool, value?: mixed}  $rule  takes the values and the user
+     */
+    public function sync(array $on, Closure $rule): static
+    {
+        $this->sync = $rule;
+
+        return $this->prop('sync_on', $on);
+    }
+
+    public function hasSync(): bool
+    {
+        return $this->sync !== null;
+    }
+
+    /** @return list<string> */
+    public function syncOn(): array
+    {
+        return $this->props['sync_on'] ?? [];
+    }
+
+    /** What the sync rule says for the form's `values`. */
+    public function synced(array $values, object $user): array
+    {
+        return ($this->sync)($values, $user);
+    }
+
+    /**
+     * The create form's initial value (`props.default`), and what a create stores for a user who may
+     * not write the field (hidden or read-only for them): their input is ignored, so the column would
+     * otherwise be left to the database. For a user who may write it, `required` still holds.
+     */
+    public function default(mixed $value): static
+    {
+        // The protocol's `default` is one value: a list or an object would reach no client intact.
+        is_scalar($value) || $value === null || throw new InvalidArgumentException("Field `{$this->key}`: a default is a single value.");
+
+        return $this->prop('default', $value);
+    }
+
+    public function hasDefault(): bool
+    {
+        return array_key_exists('default', $this->props);
+    }
+
+    public function defaultValue(): mixed
+    {
+        return $this->props['default'] ?? null;
+    }
+
+    /**
+     * The fields whose values narrow this one's options (`props.depends_on`): the client sends them as
+     * `depends[...]`, and a save checks the value against the options they allow.
+     *
+     * @param  list<string>  $keys
+     */
+    public function dependsOn(array $keys): static
+    {
+        // The protocol has no empty `depends_on`: none is no prop.
+        unset($this->props['depends_on']);
+
+        return $keys === [] ? $this : $this->prop('depends_on', $keys);
+    }
+
+    /** @return list<string> */
+    public function dependencies(): array
+    {
+        return $this->props['depends_on'] ?? [];
+    }
+
+    /**
+     * Shows the field only while `expr` holds for the form's values (`props.visible_when`, see `Expr`).
+     * While hidden it isn't validated and saves as null: a hidden `required` can't block a save.
+     */
+    public function visibleWhen(array $expr): static
+    {
+        return $this->prop('visible_when', $expr);
+    }
+
+    /** Whether the field shows for the form's `values`. */
+    public function isShownFor(array $values): bool
+    {
+        return ! isset($this->props['visible_when']) || Expr::evaluate($this->props['visible_when'], $values) === true;
+    }
+
+    /**
+     * The other fields this one reads: its dependencies and its `visible_when`'s.
+     *
+     * @return list<string>
+     */
+    public function reads(): array
+    {
+        $visibleWhen = isset($this->props['visible_when']) ? Expr::fields($this->props['visible_when']) : [];
+
+        return array_values(array_unique([...$this->dependencies(), ...$visibleWhen]));
+    }
+
+    /** The client uploads a file field's value by the component's name. */
+    protected function keepsComponent(): bool
+    {
+        return $this instanceof FileUpload || $this instanceof FileInput;
+    }
+
+    /** Whether the field has no behaviour beyond its value's rules: what a repeater's row field must be. */
+    public function isPlain(): bool
+    {
+        return $this->visible === null && $this->readonly === null && ! $this->unique && $this->sync === null
+            && ! $this->hasDefault() && $this->dependencies() === [] && ! isset($this->props['visible_when']);
+    }
+
+    /** The startup check of what only the field knows; `where` names its form in the message. */
+    public function validate(string $where): void {}
+
+    /**
+     * Whether `value`, which passed the field's own rules, is among the options its parents' values
+     * `depends` allow (see `Dependencies::of`). A field without options to narrow accepts anything.
+     */
+    public function isOptionFor(mixed $value, array $depends, ?object $record, object $user): bool
+    {
+        return true;
+    }
+
+    public function labelText(): string
+    {
+        return $this->props['label'] ?? $this->key;
+    }
+
+    /** `resource` locates endpoints the field's props point at, such as its options. */
+    public function schema(string $resource): array
+    {
+        return $this->componentSchema($this->props);
+    }
+
+    /**
+     * `required`: required even without `required()`, because a create can't omit a column the model
+     * can't fill itself (else the insert fails with a 500 instead of a 422), or a sync rule says so.
+     * `user`: whose input this is; only a relationship field depends on who that is.
+     *
+     * @return list<Rule> checked in order, up to the first that fails (`Validator`)
+     */
+    public function rules(?object $record, bool $required, object $user): array
+    {
+        $rules = $required && ! $this->required ? [Rule::required(), ...$this->rules] : $this->rules;
+        $model = $this->uniqueIn ?? ($record ? $record::class : null);
+        if ($this->unique && $model !== null) {
+            $rules[] = Rule::of(fn (mixed $value) => Backend::records()->taken($model, $this->key, $value, $record) ? 'The :attribute has already been taken.' : null);
+        }
+
+        return $rules;
+    }
+
+    /** The column's value as the client gets it. */
+    public function present(mixed $value): mixed
+    {
+        return $value;
+    }
+
+    /**
+     * A spreadsheet cell as the value the client would send (an import): a blank cell is null, and
+     * text is trimmed, as the API's middleware does to a JSON body. Fields that expect another type
+     * convert the cells that spell it and leave the rest for validation to reject.
+     */
+    public function fromCell(mixed $cell): mixed
+    {
+        $cell = is_string($cell) ? trim($cell) : $cell;
+        if ($cell === null || $cell === '') {
+            return null;
+        }
+
+        return is_scalar($cell) ? (string) $cell : $cell;
+    }
+
+    /** A human message when `value` doesn't fit the column's type, or null when it does. */
+    public function typeError(mixed $value, ?object $record, bool $nullable): ?string
+    {
+        if (($nullable && $value === null) || $this->accepts($value, $record)) {
+            return null;
+        }
+
+        return "The {$this->labelText()} field must be ".static::EXPECTS.'.';
+    }
+
+    /** `record`: the model the field edits, or null for a field of no column, such as an action's. */
+    abstract protected function accepts(mixed $value, ?object $record): bool;
+
+    protected function prop(string $name, mixed $value): static
+    {
+        $this->props[$name] = $value;
+
+        return $this;
+    }
+}

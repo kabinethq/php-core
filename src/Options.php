@@ -1,0 +1,73 @@
+<?php
+
+namespace Kabinet;
+
+use BackedEnum;
+
+/**
+ * Fixed choices for `Select`, `BadgeColumn` and `SelectFilter`: a value => label list, an enum, or the
+ * options as the schema carries them, which may say when they apply (`depends`).
+ */
+final class Options
+{
+    /**
+     * `[{ "value": "draft", "label": "Draft" }, …]`, as a schema carries them.
+     *
+     * @param  array<string|int, string|array>|class-string<BackedEnum&HasLabel>  $options
+     */
+    public static function schema(array|string $options): array
+    {
+        if (is_string($options)) {
+            return array_map(fn (BackedEnum&HasLabel $case) => ['value' => (string) $case->value, 'label' => $case->label()], $options::cases());
+        }
+        if (is_array(reset($options))) {
+            return array_map(fn (array $option) => [...$option, 'value' => (string) $option['value']], $options);
+        }
+
+        return array_map(fn ($value, $label) => ['value' => (string) $value, 'label' => $label], array_keys($options), $options);
+    }
+
+    /**
+     * Every option's value as the client sends it back, in a query string or a JSON body.
+     *
+     * @param  array<string|int, string>|class-string<BackedEnum&HasLabel>  $options
+     * @return list<string>
+     */
+    public static function values(array|string $options): array
+    {
+        return array_map(fn (array $option) => (string) $option['value'], self::schema($options));
+    }
+
+    /**
+     * The values of the options that apply to the parents' values `depends`: an option without
+     * `depends` always does; one with it when every parent's value is listed, so a blank parent
+     * allows none of them.
+     *
+     * @param  array<string, string>  $depends  see `Dependencies::of`
+     * @return list<string>
+     */
+    public static function matching(array|string $options, array $depends): array
+    {
+        $matching = array_filter(self::schema($options), function (array $option) use ($depends) {
+            foreach ($option['depends'] ?? [] as $parent => $values) {
+                if (! in_array($depends[$parent] ?? null, $values, true)) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
+
+        return array_values(array_map(fn (array $option) => $option['value'], $matching));
+    }
+
+    /**
+     * The parents the options' `depends` name, so the panel can check them against `depends_on`.
+     *
+     * @return list<string>
+     */
+    public static function parents(array|string $options): array
+    {
+        return array_values(array_unique(array_merge([], ...array_map(fn (array $option) => array_keys($option['depends'] ?? []), self::schema($options)))));
+    }
+}

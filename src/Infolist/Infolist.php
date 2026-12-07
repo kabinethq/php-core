@@ -1,0 +1,102 @@
+<?php
+
+namespace Kabinet\Infolist;
+
+use Kabinet\Form\Field;
+use Kabinet\Form\Form;
+use Kabinet\Form\RelationshipSelect;
+use Kabinet\Table\Column;
+use Kabinet\Table\Table;
+use LogicException;
+
+/**
+ * The view page's entries: a record read, not edited.
+ *
+ * An entry shows data the resource's form or table already show, so it is visible only to who sees
+ * every one of them: the rule is declared once, on the field or column, and the view page can't leak
+ * what the form hides.
+ */
+final class Infolist
+{
+    /** @param  list<Entry>  $entries */
+    private function __construct(private readonly array $entries) {}
+
+    /** @param  list<Entry>  $entries */
+    public static function make(array $entries): self
+    {
+        return new self($entries);
+    }
+
+    /** The entries `user` may see, by their own `visible` and that of the fields and columns of `form` and `table` they show. */
+    public function for(object $user, Form $form, Table $table): self
+    {
+        return new self(array_values(array_filter($this->entries, function (Entry $entry) use ($user, $form, $table) {
+            $hidden = array_filter(self::sources($entry, $form, $table), fn (Field|Column $source) => ! $source->isVisibleTo($user));
+
+            return $entry->isVisibleTo($user) && $hidden === [];
+        })));
+    }
+
+    public function schema(): array
+    {
+        return array_map(fn (Entry $entry) => $entry->schema(), $this->entries);
+    }
+
+    /**
+     * The record's entries' `values`, as a list row has them: a related record `user` may not see,
+     * or none, is null; and the entries' text for them (`display`, absent without any). `attributes`:
+     * the record's values as its source reads them, so hidden columns never leak.
+     */
+    public function read(object $record, array $attributes, object $user): array
+    {
+        $values = [];
+        $display = [];
+        foreach ($this->entries as $entry) {
+            $relationship = $entry->relationship();
+            if ($entry->isComputed()) {
+                $values[$entry->key] = $entry->compute($record);
+            } elseif ($relationship) {
+                $relationship->load($record, $user);
+                $values[$entry->key] = $relationship->title($record);
+            } elseif (array_key_exists($entry->key, $attributes)) {
+                $values[$entry->key] = $entry->present($attributes[$entry->key]);
+            } else {
+                continue;
+            }
+            $text = $entry->displayOf($values[$entry->key], $record);
+            if ($text !== null) {
+                $display[$entry->key] = $text;
+            }
+        }
+
+        return ['values' => $values, ...($display === [] ? [] : ['display' => $display])];
+    }
+
+    /** The startup check: each entry shows what a field or column of the resource shows; `where` names the infolist. */
+    public function validate(string $where, Form $form, Table $table): void
+    {
+        foreach ($this->entries as $entry) {
+            if (self::sources($entry, $form, $table) === []) {
+                throw new LogicException("{$where} entry `{$entry->key}`: no field or column shows it.");
+            }
+            if ($entry instanceof TableEntry) {
+                $entry->validate($where);
+            }
+        }
+    }
+
+    /**
+     * The fields and columns that show the same data as `entry`: those with its key, and for a dotted
+     * key the relationship field it reads through, such as `customer_id` for `customer.name`.
+     *
+     * @return list<Field|Column>
+     */
+    private static function sources(Entry $entry, Form $form, Table $table): array
+    {
+        $relationship = $entry->relationship()?->name;
+        $fields = array_filter($form->fields(), fn (Field $field) => $field->key === $entry->key
+            || ($relationship !== null && $field instanceof RelationshipSelect && $field->getRelationship()->name === $relationship));
+
+        return array_values(array_filter([...$fields, $table->column($entry->key)]));
+    }
+}

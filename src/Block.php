@@ -1,0 +1,103 @@
+<?php
+
+namespace Kabinet;
+
+/**
+ * The blocks a page is built from (`Page`, a resource's `pages()`), as their protocol JSON.
+ * A block names a resource, or a resource's metric, and uses its endpoints and policy, so a page needs
+ * no data API of its own.
+ * `Panel::layout` drops what a user may not see. Optional keys without a value are left out.
+ */
+final class Block
+{
+    /** Panels one after another. */
+    public static function section(array $children, ?string $label = null, ?string $description = null): array
+    {
+        return self::omitNull(['type' => 'section', 'label' => $label, 'description' => $description, 'children' => $children]);
+    }
+
+    /**
+     * Without `columns`: one row, a column per child. A number 1..12: that many equal columns, children
+     * wrap. Weights 1..12, one per child (`[2, 10]`): one row; a child the user may not see takes its weight along.
+     *
+     * @param  int|list<int>|null  $columns
+     */
+    public static function grid(array $children, int|array|null $columns = null): array
+    {
+        return self::omitNull(['type' => 'grid', 'columns' => $columns, 'children' => $children]);
+    }
+
+    /** @param  list<array{label: string, children: list<array>}>  $tabs  from `Block::tab` */
+    public static function tabs(array $tabs): array
+    {
+        return ['type' => 'tabs', 'tabs' => $tabs];
+    }
+
+    public static function tab(string $label, array $children): array
+    {
+        return ['label' => $label, 'children' => $children];
+    }
+
+    /**
+     * A resource's list. `filters` are fixed `filter[…]` values the UI hides: they narrow, they don't
+     * secure. `actions` picks which of the resource's actions it offers (null: all). `record_filter`
+     * makes it a relation manager: the filter that gets the page record's key. `id` names the table for
+     * other blocks of the page; `master` (from `Block::master`) makes it a detail of another table.
+     * `formMode` (`page`, `modal` or `drawer`): how a record opened from this table shows, over the
+     * resource's `FORM_MODE` — say, a relation manager opening drawers where the list opens pages.
+     */
+    public static function table(
+        string $resource,
+        ?array $filters = null,
+        ?array $actions = null,
+        ?string $recordFilter = null,
+        ?string $id = null,
+        ?array $master = null,
+        ?string $formMode = null,
+    ): array {
+        return self::omitNull([
+            'type' => 'table', 'id' => $id, 'resource' => $resource, 'master' => $master,
+            'filters' => $filters, 'actions' => $actions, 'record_filter' => $recordFilter,
+            'form_mode' => $formMode,
+        ]);
+    }
+
+    /** A detail's link: the key of the row selected in table `block` goes into its `filter[filter]`. */
+    public static function master(string $block, string $filter): array
+    {
+        return ['block' => $block, 'filter' => $filter];
+    }
+
+    /** The resource's form: only on its own create and edit pages. */
+    public static function form(string $resource): array
+    {
+        return ['type' => 'form', 'resource' => $resource];
+    }
+
+    /** The resource's infolist: only on its own view page. */
+    public static function infolist(string $resource): array
+    {
+        return ['type' => 'infolist', 'resource' => $resource];
+    }
+
+    /** Record actions of the page's record; header or footer by where it sits in the tree. */
+    public static function actions(string $resource, array $names): array
+    {
+        return ['type' => 'actions', 'resource' => $resource, 'names' => $names];
+    }
+
+    /**
+     * A metric of a resource (`Resource::metrics`) by name: the panel fills in what it shows. `table`, the
+     * `id` of a table of the metric's resource on the same page: the metric counts what that table's
+     * filters and search select.
+     */
+    public static function metric(string $name, ?string $table = null): array
+    {
+        return self::omitNull(['type' => 'metric', 'name' => $name, 'table' => $table]);
+    }
+
+    private static function omitNull(array $block): array
+    {
+        return array_filter($block, fn ($value) => $value !== null);
+    }
+}

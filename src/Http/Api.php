@@ -1,0 +1,723 @@
+<?php
+
+namespace Kabinet\Http;
+
+use JsonException;
+use Kabinet\Action;
+use Kabinet\Backend;
+use Kabinet\BulkResult;
+use Kabinet\Dependencies;
+use Kabinet\Effect;
+use Kabinet\Form\Field;
+use Kabinet\Form\FileUpload;
+use Kabinet\Form\RelationshipSelect;
+use Kabinet\Form\Select;
+use Kabinet\Key;
+use Kabinet\Panel;
+use Kabinet\Protocol;
+use Kabinet\Resource;
+use Kabinet\Source\Deletes;
+use Kabinet\Source\Finds;
+use Kabinet\Source\Writes;
+use Kabinet\Table\Filter;
+use Kabinet\Table\ListQuery;
+use Kabinet\Table\SelectFilter;
+use Kabinet\Table\Table;
+use Kabinet\Trash;
+use Kabinet\Version;
+use Kabinet\Validation\ValidationError;
+use stdClass;
+use Throwable;
+
+/**
+ * The panel's API without HTTP: one handler per route, a `Request` and the route's parameters in,
+ * a `Response` out. The adapter routes to them, signed in, and writes the response.
+ *
+ * Every endpoint of a resource first checks that the user may open it at all (`viewAny`), every
+ * read goes through its policy scope and the fields the user may see, and every write through a
+ * per-record ability check.
+ *
+ * What a resource's source can't do has no route (`Resource::source`): without `Finds` its records
+ * have no URLs (404); without `Writes` or `Deletes` the methods that would change them are not
+ * allowed (405) where reading still is.
+ */
+final class Api
+{
+    /**
+     * The most records one bulk command takes: by `ids`, or by `all` when the action runs in the request.
+     * Each is a query and a transaction of its own; a queued action over `all` is the worker's and has no cap.
+     */
+    public const BULK_LIMIT = 1000;
+
+    public function __construct(private readonly Panel $panel) {}
+
+    public function bootstrap(Request $request): Response
+    {
+        $user = $request->user;
+
+        return Response::json([
+            'protocol' => Protocol::VERSION,
+            'resources' => $this->panel->links($user),
+            'pages' => $this->panel->pageLinks($user),
+            'menu' => $this->panel->menuFor($user),
+            'theme' => Backend::themeSettings(),
+            // Polling stays on even with a push: a dropped socket misses what was sent meanwhile.
+            'notifications' => ['poll' => 30, 'realtime' => Backend::notifications()->realtime($user)],
+        ]);
+    }
+
+    /** `?q=…`: every resource's own search at once (`Panel::search`). A blank `q` finds nothing. */
+    public function search(Request $request): Response
+    {
+        $term = $request->query['q'] ?? null;
+
+        return Response::json(['data' => is_string($term) && trim($term) !== '' ? $this->panel->search($request->user, $term) : []]);
+    }
+
+    /** A schema depends on the client's protocol (`Protocol::component`): a cache keeps one per version. */
+    public function schema(Request $request, string $resource): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $infolist = $resource->infolistFor($user);
+
+        return self::perProtocol([
+            'version' => 1,
+            'resource' => $resource::NAME,
+            'label' => $resource::LABEL,
+            ...($resource::TITLE === null ? [] : ['title' => $resource::TITLE]),
+            // What the user may do to the resource as a whole; `_can` on each record says the rest.
+            'can' => ['create' => $resource->creatable($user)],
+            'form' => $resource->form()->for($user)->schema($resource::NAME),
+            'table' => [
+                ...$resource->table()->for($user)->schema($resource::NAME),
+                // Rows without keys: nothing to select or open, and no actions on them.
+                ...($resource->source() instanceof Finds ? [] : ['keyed' => false]),
+            ],
+            ...($infolist === null ? [] : ['infolist' => $infolist->schema()]),
+            'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
+            'form_mode' => $resource::FORM_MODE,
+            'pages' => array_map(fn (array $blocks) => $this->panel->layout($blocks, $user), $resource->pages()),
+            ...$this->panel->schemaExtras($resource, $user),
+        ]);
+    }
+
+    public function page(Request $request, string $page): Response
+    {
+        $user = $request->user;
+        $page = $this->panel->getPage($page, $user);
+
+        return self::perProtocol([
+            'version' => 1,
+            'page' => $page::NAME,
+            'label' => $page::LABEL,
+            ...($page::TITLE === null ? [] : ['title' => $page::TITLE]),
+            'layout' => $this->panel->layout($page->layout(), $user),
+        ]);
+    }
+
+    private static function perProtocol(array $schema): Response
+    {
+        return Response::json($schema, headers: ['Vary' => Protocol::HEADER]);
+    }
+
+    /**
+     * The metric's numbers over the records the user may see: the handler gets the scope, it can't pick
+     * one. The resource list's `filter[…]` and `search` narrow it as they narrow the list (a bad one is a
+     * 422); `sort` and `page` mean nothing to a number.
+     */
+    public function metric(Request $request, string $metric): Response
+    {
+        $user = $request->user;
+        [$resource, $metric] = $this->panel->metric($metric, $user);
+        $list = ListQuery::of($request->query);
+        $list = new ListQuery(search: $list->search, filter: $list->filter);
+        $range = $request->query['range'] ?? null;
+        if (! $resource->hasModel()) {
+            return Response::json($metric->dataFor($resource->table()->for($user)->resolve($list, $user), $user, $range));
+        }
+        $records = Backend::queries()->unordered($resource->listed($user, $list));
+
+        return Response::json($metric->data($records, $range));
+    }
+
+    public function index(Request $request, string $resource): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $table = $resource->table()->for($user);
+        $list = ListQuery::of($request->query);
+        $page = $resource->list($user, $list);
+        $rows = $resource->rows($table, $page->records, $user);
+        $keyed = $resource->source() instanceof Finds;
+        $total = $page->total;
+        // Without pages, the one page holds every row.
+        $perPage = $table->pageSize($list) ?? max($total, 1);
+
+        return Response::json([
+            'data' => array_map(
+                fn (object $record, array $row) => $keyed ? self::listed($resource, $user, $record, $row, $table) : [...$row, 'values' => (object) $row['values']],
+                $page->records,
+                $rows,
+            ),
+            'meta' => [
+                'page' => $table->isPaginated() ? $list->page : 1,
+                'per_page' => $perPage,
+                'total' => $total,
+                'last_page' => max((int) ceil($total / $perPage), 1),
+            ],
+            // An object even when empty: the protocol's `summaries` is a map.
+            'summaries' => (object) $page->summaries,
+        ]);
+    }
+
+    public function show(Request $request, string $resource, string $id): Response
+    {
+        $resource = $this->panel->get($resource, $request->user);
+        $record = self::findScoped($resource, $request->user, $id);
+
+        return Response::json(self::read($resource, $request->user, $record));
+    }
+
+    /** `GET …/records/{id}/{route}`: what a plugin serves under a record (`Panel::recordRoute`). */
+    public function recordRoute(Request $request, string $resource, string $id, string $route): Response
+    {
+        return $this->panel->serveRecordRoute($route, $request, $resource, $id);
+    }
+
+    /** The record as its view page shows it: the infolist's entries. A resource without one has no view page. */
+    public function view(Request $request, string $resource, string $id): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $infolist = $resource->infolistFor($user) ?? throw new HttpError(404);
+        $record = self::findScoped($resource, $user, $id);
+        $data = ['id' => $resource->key($record), ...$infolist->read($record, $resource->values($record), $user)];
+
+        return Response::json(self::withAbilities($resource, $user, $record, $data));
+    }
+
+    public function store(Request $request, string $resource): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $values = self::values(self::input($request));
+
+        self::expectSource($resource, Writes::class);
+        $resource->allows($user, 'create') || throw new HttpError(403);
+        // One transaction: the uploads a create takes are given back if it fails.
+        $record = Backend::records()->transaction(fn () => $resource->create($user, $values));
+
+        return Response::json(self::read($resource, $user, $record), 201);
+    }
+
+    public function update(Request $request, string $resource, string $id): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $input = self::input($request);
+        self::expectSource($resource, Finds::class);
+        self::expectSource($resource, Writes::class);
+
+        $record = Backend::records()->transaction(function () use ($resource, $user, $id, $input) {
+            $record = self::findScoped($resource, $user, $id, lock: true);
+            self::expect($resource, $record, trashed: false);
+            self::authorize($resource, $user, 'update', $record);
+            self::expectVersion($resource, $record, $input);
+
+            // Read back as stored there: the new version is the stored row's, not the values the save was given.
+            return $resource->update($user, $record, self::values($input));
+        });
+
+        return Response::json(self::read($resource, $user, $record));
+    }
+
+    /**
+     * Lifecycle (concept §10.1): resolve → find in scope and lock → authorize → check the version →
+     * validate → run, all in one transaction. A handler's 4xx (`abort(403, 'Only drafts…')`) is the
+     * user's answer, with its text. A record the action deleted (or put in the trash) answers
+     * `{ effect: deleted }`, not the record.
+     */
+    public function recordAction(Request $request, string $resource, string $id, string $action): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $action = $resource->action($action, [Action::RECORD], $user);
+        $input = self::input($request);
+        $effect = Backend::records()->transaction(function () use ($resource, $user, $id, $action, $input) {
+            $record = self::findScoped($resource, $user, $id, lock: true);
+            self::expect($resource, $record, trashed: false);
+            self::authorize($resource, $user, $action->getAbility(), $record);
+            $action->isVisibleFor($record) || throw new HttpError(403, Action::UNAVAILABLE);
+            self::expectVersion($resource, $record, $input);
+            $values = $action->accept(self::values($input), $user);
+            try {
+                return $action->runOn($resource, $user, $record, $values);
+            } catch (Throwable $failure) {
+                throw Action::refusal($failure) ?? $failure;
+            }
+        });
+
+        // Read again: the handler may have changed anything, in SQL or in another table.
+        $record = $resource->find($user, $id);
+        if ($record === null || $resource->trashed($record)) {
+            return Response::json(['effect' => Effect::deleted()]);
+        }
+        $data = self::read($resource, $user, $record);
+        if ($effect !== null) {
+            $data['effect'] = $effect;
+        }
+
+        return Response::json($data);
+    }
+
+    /**
+     * Into the trash for a soft-deleting resource, for good otherwise; `?force=true` deletes for good
+     * a soft-deleting resource's record, in the trash or not.
+     */
+    public function destroy(Request $request, string $resource, string $id): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        self::expectSource($resource, Finds::class);
+        self::expectSource($resource, Deletes::class);
+        $record = self::findScoped($resource, $user, $id);
+        $force = $resource->softDeletes() && filter_var($request->query['force'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        self::expect($resource, $record, trashed: $force ? null : false);
+        self::authorize($resource, $user, $force ? 'forceDelete' : 'delete', $record);
+
+        try {
+            // A transaction, a savepoint inside another: Postgres aborts the whole transaction on a failed statement.
+            Backend::records()->transaction(fn () => $resource->delete($user, $record, $force));
+        } catch (Throwable $failure) {
+            Trash::inUse($failure) || throw $failure;
+            throw new HttpError(409, Trash::MESSAGES['in_use']);
+        }
+
+        return Response::empty();
+    }
+
+    /** Takes a record out of the trash; a resource that deletes for good has no trash. */
+    public function restore(Request $request, string $resource, string $id): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $resource->softDeletes() || throw new HttpError(404);
+        $record = self::findScoped($resource, $user, $id);
+        self::expect($resource, $record, trashed: true);
+        self::authorize($resource, $user, 'restore', $record);
+        Backend::records()->transaction(fn () => $resource->restore($user, $record));
+
+        return Response::json(self::read($resource, $user, $record));
+    }
+
+    /**
+     * A bulk action: `{ ids, values? }`, or `{ all: true, query?, values? }` for every record the list
+     * query `query` matches, all pages, in the list's order (`ids` aren't read). Validates before
+     * anything runs, so a bad form or filter is a 422 even for a queued action. Then each record is
+     * found, authorized and run on its own, in its own transaction. `ids` is a wish list: each record
+     * still goes through the scope and the policy. A queued action over all matching resolves the
+     * query in the worker, when it runs.
+     *
+     * A standalone action: `{ values?, query? }`, validated, then run once on the user's records,
+     * which `query` narrows and orders as the list's query string does; `ids` aren't read. A queued
+     * one answers 202 with a run, as a queued bulk action does.
+     */
+    public function resourceAction(Request $request, string $resource, string $action): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $action = $resource->action($action, [Action::BULK, Action::STANDALONE], $user);
+        $input = self::command($request, $action);
+        if ($action->target === Action::STANDALONE) {
+            return $this->standalone($resource, $action, $user, $input);
+        }
+        $all = ($input['all'] ?? null) === true;
+        if ($all) {
+            $query = self::query($input);
+            // Built, not run: a bad filter or sort is a 422 here.
+            $matching = $resource->listed($user, ListQuery::parse($query));
+        } else {
+            self::expectIds($input);
+        }
+        $values = $action->accept(self::values($input), $user);
+
+        if ($action->isQueued()) {
+            $run = $all
+                ? Backend::queue()->matching($resource, $action, $user, $query, $values)
+                : Backend::queue()->bulk($resource, $action, $user, $input['ids'], $values);
+
+            return self::queued($run);
+        }
+
+        if ($all && Backend::queries()->count(Backend::queries()->unordered($matching)) > self::BULK_LIMIT) {
+            throw new ValidationError(['all' => ['Too many records for one request: at most '.self::BULK_LIMIT.'. Narrow the list, or make the action queued.']]);
+        }
+        $ids = $all ? Key::all($matching) : $input['ids'];
+        $result = new BulkResult(count($ids));
+        // ponytail: one query and transaction per record, so all matching is O(rows) round trips;
+        // batch the reads when lists outgrow a request's time limit (or queue the action).
+        foreach ($ids as $id) {
+            $result->add($id, $action->apply($resource, $user, $id, $values));
+        }
+
+        return Response::json($result);
+    }
+
+    private function standalone(Resource $resource, Action $action, object $user, array $input): Response
+    {
+        $values = $action->accept(self::values($input), $user);
+        $query = self::query($input);
+        // A bad filter or sort is a 422 here, before anything runs.
+        $records = $resource->listed($user, ListQuery::parse($query));
+
+        if ($action->isQueued()) {
+            return self::queued(Backend::queue()->standalone($resource, $action, $user, $query, $values));
+        }
+        $effect = $action->run($user, $records, $values);
+
+        // An object even without an effect: the protocol's answer is `{ effect? }`.
+        return Response::json($effect === null ? new stdClass : ['effect' => $effect]);
+    }
+
+    /** The 202 of a queued action: the run the client polls (the adapter serves `…/runs/{run}`). */
+    private static function queued(string $run): Response
+    {
+        return Response::json(['run' => $run, 'status' => 'queued'], 202);
+    }
+
+    /**
+     * The options of a relationship field or filter: `?search=hard` for a select's search box,
+     * `?value=2` for one option's label; `depends[category_id]=1` narrows them by the parents' values,
+     * read only for the declared `depends_on`. Only fields that pick from the server have options.
+     */
+    public function options(Request $request, string $resource, string $field): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $form = $resource->form()->for($user);
+        $table = $resource->table()->for($user);
+        $picker = $form->relationship($field) ?? $table->relationship($field) ?? throw new HttpError(404);
+        $text = fn (string $key) => is_string($value = $request->query[$key] ?? null) ? $value : null;
+        $sent = $request->query['depends'] ?? null;
+        $depends = Dependencies::of($sent, $picker->dependencies());
+        // A parent's value from the query string is unchecked: one the parent doesn't offer names no options.
+        foreach ($depends as $key => $value) {
+            if (! self::offers($form->field($key) ?? $table->filter($key), $value, $sent, $resource, $user)) {
+                return Response::json(['data' => []]);
+            }
+        }
+
+        return Response::json(['data' => $picker->getRelationship()->options($resource::MODEL, $user, $text('search'), $text('value'), $depends)]);
+    }
+
+    /**
+     * Whether the parent field or filter `parent` offers `value`: a related record the user may pick, or
+     * one of a select's options for its own parents' values among `sent`. Any other parent isn't a choice.
+     */
+    private static function offers(Field|Filter|null $parent, string $value, mixed $sent, Resource $resource, object $user): bool
+    {
+        $relationship = $parent instanceof RelationshipSelect || $parent instanceof SelectFilter ? $parent->getRelationship() : null;
+        $depends = $parent === null ? [] : Dependencies::of($sent, $parent->dependencies());
+
+        return match (true) {
+            $relationship !== null => $relationship->find($resource::MODEL, $user, $value) !== null,
+            $parent instanceof Select => $parent->isOptionFor($value, $depends, null, $user),
+            $parent instanceof SelectFilter => $parent->isOptionFor($value, $depends),
+            default => true,
+        };
+    }
+
+    /**
+     * A file for the file field `field` of a new record, to name in its create (`Files::upload`). Who
+     * may create may upload; a field they can't write takes no file.
+     */
+    public function uploadNew(Request $request, string $resource, string $field): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
+        $resource->creatable($user) || throw new HttpError(403);
+
+        return self::uploaded($request, $field, $resource->newRecord($user));
+    }
+
+    /** A file for the file field `field` of record `id`, to name in its update: as `uploadNew`, for who may update it. */
+    public function upload(Request $request, string $resource, string $id, string $field): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $record = self::findScoped($resource, $user, $id);
+        $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
+        self::expect($resource, $record, trashed: false);
+        self::authorize($resource, $user, 'update', $record);
+
+        return self::uploaded($request, $field, $record);
+    }
+
+    /** The new record form's field states (`Form::states`), for whoever may create. Writes nothing. */
+    public function syncNew(Request $request, string $resource): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        self::expectSource($resource, Writes::class);
+        $resource->allows($user, 'create') || throw new HttpError(403);
+
+        return self::synced($request, $resource, $resource->hasModel() ? $resource->newRecord($user) : null);
+    }
+
+    /** Record `id`'s form field states: as `syncNew`, for whoever may update it. */
+    public function sync(Request $request, string $resource, string $id): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        self::expectSource($resource, Writes::class);
+        $record = self::findScoped($resource, $user, $id);
+        self::expect($resource, $record, trashed: false);
+        self::authorize($resource, $user, 'update', $record);
+
+        return self::synced($request, $resource, $record);
+    }
+
+    /** `record`: the one the form edits; null for a new one of a custom source. */
+    private static function synced(Request $request, Resource $resource, ?object $record): Response
+    {
+        $user = $request->user;
+        $form = $resource->form()->for($user);
+        $values = self::formValues($request);
+        $states = $resource->hasModel() ? $form->states($values, $record, $user) : $form->statesFor($values, $record === null ? null : $resource->values($record), $user);
+
+        // An object even when empty: an empty PHP array goes out as a JSON list.
+        return Response::json(['fields' => (object) $states]);
+    }
+
+    private static function uploaded(Request $request, FileUpload $field, object $record): Response
+    {
+        $user = $request->user;
+        $field->isReadonlyFor($user) && throw new HttpError(403);
+        $file = $request->files['file'] ?? null;
+        $file = $file instanceof UploadedFile ? $file : null;
+        $refusal = $field->refusal($file);
+        $refusal === null || throw ValidationError::withMessages(['file' => $refusal]);
+
+        $name = self::fileName($file->name);
+
+        return Response::json(['upload' => Backend::files()->upload($file, $name, $user, $record, $field->key), 'name' => $name], 201);
+    }
+
+    /**
+     * The name an upload is kept and served under: its last part, without quotes or control
+     * characters, which would break out of the `filename="…"` it's served with. A browser sends
+     * `"`, CR and LF as `%22`, `%0D` and `%0A` (HTML's multipart encoding): those are read back first.
+     */
+    private static function fileName(string $sent): string
+    {
+        $path = explode('/', str_replace('\\', '/', str_ireplace(['%22', '%0D', '%0A'], ['"', "\r", "\n"], $sent)));
+        $name = preg_replace('/["\x00-\x1F\x7F]/', '', end($path));
+
+        return $name === '' ? 'file' : $name;
+    }
+
+    /**
+     * Record `id`'s file in the file field `field`, for whoever may view the record and see the field:
+     * an image inline as its bytes' type, any other file as an attachment. Never sniffed, never shared by caches.
+     */
+    public function recordFile(Request $request, string $resource, string $id, string $field): Response
+    {
+        $user = $request->user;
+        $resource = $this->panel->get($resource, $user);
+        $record = self::findScoped($resource, $user, $id);
+        $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
+        $path = Backend::records()->stored($record)[$field->key] ?? throw new HttpError(404);
+        Backend::files()->exists($path) || throw new HttpError(404);
+
+        return Response::file($path, [...$field->headers($path), 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private']);
+    }
+
+    /** A file an action made (`Effect::download`): only for the user who ran it, anyone else's is "not found". */
+    public function download(Request $request, string $id): Response
+    {
+        Key::isUuid($id) || throw new HttpError(404);
+        $files = Backend::files()->files(Effect::DOWNLOADS.'/'.Backend::access()->id($request->user)."/{$id}");
+
+        return Response::download($files[0] ?? throw new HttpError(404));
+    }
+
+    /**
+     * A record outside the scope is "not found", not "forbidden": its existence stays hidden. A resource
+     * whose source has no keys has no record routes at all.
+     */
+    private static function findScoped(Resource $resource, object $user, string $id, bool $lock = false): object
+    {
+        $resource->source() instanceof Finds || throw new HttpError(404);
+
+        return $resource->find($user, $id, $lock) ?? throw new HttpError(404);
+    }
+
+    /**
+     * A route the resource's source can't serve (`Resource::source`): records without keys have no
+     * URLs (404); a write the source doesn't do isn't allowed (405), where reading still is.
+     *
+     * @param  class-string  $capability  `Finds`, `Writes` or `Deletes`
+     */
+    private static function expectSource(Resource $resource, string $capability): void
+    {
+        $resource->source() instanceof $capability || throw new HttpError($capability === Finds::class ? 404 : 405);
+    }
+
+    /** The record as its form shows it. */
+    private static function read(Resource $resource, object $user, object $record): array
+    {
+        return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), 'values' => $resource->form()->for($user)->valuesOf($resource->values($record))]);
+    }
+
+    /**
+     * The record's envelope: `{ id, values, display? }` completed by its `title`, what this user may
+     * do to it (`can`, §16.1, with the record actions they may run on it now) and its `version`. A
+     * deleted record says so (`trashed`) and may only be restored or purged; a live one looks as it always has.
+     */
+    private static function withAbilities(Resource $resource, object $user, object $record, array $data, ?string $title = null): array
+    {
+        $title ??= $resource->title($user, $record);
+        if ($title !== null) {
+            $data = ['id' => $data['id'], 'title' => $title, ...$data];
+        }
+        // An object even when empty: an empty PHP array goes out as a JSON list.
+        $data['values'] = (object) $data['values'];
+        $data['version'] = $resource->version($record);
+        $may = fn (string $ability) => $resource->allows($user, $ability, $record);
+        if (! $resource->trashed($record)) {
+            $source = $resource->source();
+            $actions = $resource->actionsOn($user, $record);
+            $data['can'] = [
+                'update' => $source instanceof Writes && $may('update'),
+                'delete' => $source instanceof Deletes && $may('delete'),
+                ...($actions === null ? [] : ['actions' => $actions]),
+            ];
+
+            return $data;
+        }
+        $data['trashed'] = true;
+        $data['can'] = ['update' => false, 'delete' => false, 'restore' => $may('restore'), 'force_delete' => $may('forceDelete')];
+
+        return $data;
+    }
+
+    /** A list row's envelope: its title is one of the row's values, not read again. */
+    private static function listed(Resource $resource, object $user, object $record, array $row, Table $table): array
+    {
+        return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), ...$row], $resource->title($user, $record, $row['values'], $table));
+    }
+
+    /** A 403 that says the policy's reason, when it gives one. */
+    private static function authorize(Resource $resource, object $user, string $ability, object $record): void
+    {
+        $denial = $resource->denial($user, $ability, $record);
+        $denial === null || throw new HttpError(403, $denial);
+    }
+
+    /** A 409 unless `record` is in the trash (`trashed: true`), live (`false`) or either (null). Only a model's can be in the trash. */
+    private static function expect(Resource $resource, object $record, ?bool $trashed): void
+    {
+        $reason = $resource->hasModel() ? Trash::refusal($record, $trashed) : null;
+        $reason === null || throw new HttpError(409, Trash::MESSAGES[$reason]);
+    }
+
+    /**
+     * A 409 when the command's `version` isn't the record's: someone changed it since the client read
+     * it. Without one (or blank) there's no check. `record` is locked, so it can't change before the write.
+     */
+    private static function expectVersion(Resource $resource, object $record, array $input): void
+    {
+        $version = $input['version'] ?? null;
+        $version === null || $version === $resource->version($record) || throw new HttpError(409, Version::CONFLICT);
+    }
+
+    /** The form's values in a command body: `{ "values": { … } }`, absent meaning none. Errors stay keyed by field. */
+    private static function values(array $input): array
+    {
+        $values = $input['values'] ?? [];
+        if (! is_array($values) || ($values !== [] && array_is_list($values))) {
+            throw ValidationError::withMessages(['body' => 'The values must be an object.']);
+        }
+
+        return $values;
+    }
+
+    /** A command's list query string (`query`), absent or null meaning none. */
+    private static function query(array $input): string
+    {
+        $query = $input['query'] ?? null;
+        if ($query !== null && ! is_string($query)) {
+            throw ValidationError::withMessages(['query' => 'The query field must be a string.']);
+        }
+
+        return $query ?? '';
+    }
+
+    /** `ids`: a list of keys, which are strings even where the table stores integers: `3` is not a key, `"3"` is. */
+    private static function expectIds(array $input): void
+    {
+        $ids = $input['ids'] ?? null;
+        $errors = [];
+        if ($ids === null || $ids === []) {
+            $errors['ids'] = ['The ids field is required.'];
+        } elseif (! is_array($ids) || ! array_is_list($ids)) {
+            $errors['ids'] = ['The ids field must be a list.'];
+        } elseif (count($ids) > self::BULK_LIMIT) {
+            $errors['ids'] = ['The ids field must not have more than '.self::BULK_LIMIT.' items.'];
+            $ids = [];
+        }
+        foreach (is_array($ids) ? $ids : [] as $index => $id) {
+            if (! is_string($id)) {
+                $errors["ids.{$index}"] = ["The ids.{$index} field must be a string."];
+            }
+        }
+        $errors === [] || throw new ValidationError($errors);
+    }
+
+    /**
+     * A sync body's `values`, absent meaning none. Checked in the JSON itself: PHP reads both `[]` and
+     * `{}` as an empty array, and only the object is the form's values.
+     */
+    private static function formValues(Request $request): array
+    {
+        $input = self::input($request);
+        $sent = json_decode($request->content)->values ?? new stdClass;
+        $sent instanceof stdClass || throw ValidationError::withMessages(['values' => 'The values must be an object.']);
+
+        return $input['values'] ?? [];
+    }
+
+    /**
+     * A command's body: JSON, or multipart form data when its form has a file (`FileInput`). Then every
+     * part but `query` is one of the form's values, and came as text: each goes through its field's
+     * `fromCell`, as an import's cells do, so a toggle's `"true"` is `true` again.
+     */
+    private static function command(Request $request, Action $action): array
+    {
+        if (! $request->multipart) {
+            return self::input($request);
+        }
+        $values = $request->input;
+        unset($values['query']);
+
+        return ['values' => $action->fromText($values), 'query' => $request->input['query'] ?? null];
+    }
+
+    /** The body as a JSON object: bad JSON is a 400, a body that isn't an object a 422 on `input`. */
+    private static function input(Request $request): array
+    {
+        try {
+            $body = json_decode($request->content, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new HttpError(400, 'Invalid JSON body: '.$invalid->getMessage());
+        }
+        if (! $body instanceof stdClass) {
+            throw ValidationError::withMessages(['input' => 'The input field must be an array.']);
+        }
+
+        // The adapter's cleaned copy: text trimmed, blank text null.
+        return $request->input;
+    }
+}

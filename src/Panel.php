@@ -1,0 +1,630 @@
+<?php
+
+namespace Kabinet;
+
+use Closure;
+use Kabinet\Http\HttpError;
+use Kabinet\Http\Request;
+use Kabinet\Http\Response;
+use Kabinet\Metric\Metric;
+use LogicException;
+
+/** A registry of resources and pages, which the adapter serves over the panel's JSON API (`Http\Api`). */
+final class Panel
+{
+    /** @var array<string, \Kabinet\Resource> by name, in registration order: the menu's */
+    private array $resources = [];
+
+    /** @var array<string, Page> by name, in registration order */
+    private array $pages = [];
+
+    /** @var array<string, array{\Kabinet\Resource, Metric}> every resource's metrics by name, with their resource */
+    private array $metrics = [];
+
+    /** @var array<string, Closure(Request, string, string): Response> what plugins serve under a record (`recordRoute`), by name */
+    private array $recordRoutes = [];
+
+    /** @var list<Closure(\Kabinet\Resource, object): array> keys plugins add to resource schemas */
+    private array $schemaExtras = [];
+
+    /** @var (Closure(Menu, object): void)|null the app's own menu (`menu`); null: made from the resources and pages */
+    private ?Closure $menu = null;
+
+    /** @var list<Closure(Menu, object): void> what modules add to the menu (`extendMenu`) */
+    private array $menuExtensions = [];
+
+    /** @var list<Closure(object, Page): bool> checks every page must pass besides its own (`guardPages`) */
+    private array $pageGuards = [];
+
+    /** @var (Closure(object): bool)|null who may sign in to the panel (`allow`) */
+    private ?Closure $allowed = null;
+
+    /**
+     * Who may sign in to the panel at all, such as `fn (User $user) => $user->is_staff`: the app's users
+     * table may hold customers too. Checked at sign-in and on every request after it.
+     *
+     * @param  Closure(object): bool  $rule
+     */
+    public function allow(Closure $rule): self
+    {
+        $this->allowed = $rule;
+
+        return $this;
+    }
+
+    /** Whether `user` may use the panel. Without `allow` nobody may: a forgotten rule must not open it to every user. */
+    public function allows(object $user): bool
+    {
+        $rule = $this->allowed ?? throw new LogicException('The panel has no access rule: call `allow(fn ($user) => …)` on it.');
+
+        return $rule($user) === true;
+    }
+
+    /**
+     * Calls `listener` for every record the panel changes (`RecordChanged`), inside the change's
+     * transaction. Plugins (a change log, webhooks, a search index) hang off this.
+     *
+     * @param  Closure(RecordChanged): void  $listener
+     */
+    public function listen(Closure $listener): self
+    {
+        Backend::events()->listen($listener);
+
+        return $this;
+    }
+
+    /**
+     * `GET …/resources/{resource}/records/{id}/{name}`, served as the panel's own (signed in,
+     * JSON out) by whichever adapter runs it: `handler` gets the request and the route's resource
+     * name and record key, unchecked, and answers 404 / 403 the way the record's own routes do.
+     *
+     * @param  Closure(Request, string, string): Response  $handler
+     */
+    public function recordRoute(string $name, Closure $handler): self
+    {
+        $this->recordRoutes[$name] = $handler;
+
+        return $this;
+    }
+
+    /** What a plugin serves under a record as `name` (`recordRoute`); none is 404. */
+    public function serveRecordRoute(string $name, Request $request, string $resource, string $id): Response
+    {
+        $handler = $this->recordRoutes[$name] ?? throw new HttpError(404);
+
+        return $handler($request, $resource, $id);
+    }
+
+    /**
+     * Keys merged into every resource schema, such as `fn ($resource) => ['history' => true]` for the
+     * resources a plugin serves.
+     *
+     * @param  Closure(\Kabinet\Resource, object): array  $extra
+     */
+    public function extendSchema(Closure $extra): self
+    {
+        $this->schemaExtras[] = $extra;
+
+        return $this;
+    }
+
+    /** What plugins add to `resource`'s schema for `user` (`extendSchema`). */
+    public function schemaExtras(Resource $resource, object $user): array
+    {
+        return array_merge(...array_map(fn (Closure $extra) => $extra($resource, $user), $this->schemaExtras));
+    }
+
+    /**
+     * ponytail: no startup check that every NOT NULL column comes from a form field or preset
+     * (Rust panics on registration); a create without one fails with a 500. Add it when resources multiply.
+     *
+     * @param  class-string<\Kabinet\Resource>  $resource
+     */
+    public function resource(string $resource): self
+    {
+        self::checkName('Resource', $resource, $resource::NAME, $this->resources);
+        if (! in_array($resource::FORM_MODE, ['page', 'modal', 'drawer'], true)) {
+            throw new LogicException("Resource `{$resource}`: FORM_MODE `".$resource::FORM_MODE.'` is not `page`, `modal` or `drawer`.');
+        }
+        $this->resources[$resource::NAME] = $registered = new $resource;
+        $registered->deletesFiles();
+        foreach ($registered->metrics() as $metric) {
+            if (isset($this->metrics[$metric->name])) {
+                throw new LogicException('Resource `'.$resource::NAME."`: metric `{$metric->name}` is already registered.");
+            }
+            $this->metrics[$metric->name] = [$registered, $metric];
+        }
+
+        return $this;
+    }
+
+    /** @param  class-string<Page>  $page */
+    public function page(string $page): self
+    {
+        self::checkName('Page', $page, $page::NAME, $this->pages);
+        $this->pages[$page::NAME] = new $page;
+
+        return $this;
+    }
+
+    /**
+     * Registers every resource and page class under `directory`, whose classes live in `namespace` by PSR-4
+     * (`discover(app_path('Kabinet'), 'App\\Kabinet')`), in class-name order: `SORT` orders the menu.
+     * Abstract classes and anything else are skipped.
+     */
+    public function discover(string $directory, string $namespace): self
+    {
+        if (! is_dir($directory)) {
+            return $this;
+        }
+        $classes = [];
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS));
+        foreach ($files as $file) {
+            if ($file->getExtension() === 'php') {
+                $relative = substr($file->getPathname(), strlen(rtrim($directory, '/\\')) + 1, -4);
+                $classes[] = rtrim($namespace, '\\').'\\'.str_replace(['/', '\\'], '\\', $relative);
+            }
+        }
+        sort($classes);
+        foreach ($classes as $class) {
+            if (! class_exists($class) || (new \ReflectionClass($class))->isAbstract()) {
+                continue;
+            }
+            match (true) {
+                is_subclass_of($class, Resource::class) => $this->resource($class),
+                is_subclass_of($class, Page::class) => $this->page($class),
+                default => null,
+            };
+        }
+
+        return $this;
+    }
+
+    /** A name is the resource's or page's address in URLs: one missing or taken is the developer's bug. */
+    private static function checkName(string $kind, string $class, string $name, array $taken): void
+    {
+        if ($name === '') {
+            throw new LogicException("{$kind} `{$class}` has no NAME.");
+        }
+        if (isset($taken[$name])) {
+            throw new LogicException("{$kind} `{$class}`: NAME `{$name}` is already registered.");
+        }
+    }
+
+    /**
+     * Builds the whole menu instead of the one made from the resources and pages: `build` adds entries to the
+     * menu's root, per request, for the signed-in user. A resource or page left out stays reachable by its URL.
+     *
+     *     $panel->menu(fn (Menu $menu, User $user) => $menu->add(
+     *         Menu::page(DashboardPage::class),
+     *         Menu::group('Catalog', [Menu::resource(ProductResource::class)])->icon('package'),
+     *     ));
+     *
+     * @param  Closure(Menu, object): mixed  $build
+     */
+    public function menu(Closure $build): self
+    {
+        $this->menu = $build;
+
+        return $this;
+    }
+
+    /**
+     * Adds to the menu, whichever way it is built: for modules that bring their own links. Called in the
+     * order registered, after the menu itself; `$menu->in('Sales')` finds a group or makes it.
+     *
+     * @param  Closure(Menu, object): mixed  $extend
+     */
+    public function extendMenu(Closure $extend): self
+    {
+        $this->menuExtensions[] = $extend;
+
+        return $this;
+    }
+
+    /**
+     * The menu `user` sees. Without `menu`: the pages, then the resources, in registration order, each in
+     * its `GROUP` path; `SORT` reorders them.
+     *
+     * @return list<array>
+     */
+    public function menuFor(object $user): array
+    {
+        $root = Menu::group('');
+        if ($this->menu !== null) {
+            ($this->menu)($root, $user);
+        } else {
+            foreach ($this->pages as $page) {
+                $root->in(...$page::GROUP)->add(Menu::page($page::class));
+            }
+            foreach ($this->resources as $resource) {
+                $root->in(...$resource::GROUP)->add(Menu::resource($resource::class));
+            }
+        }
+        foreach ($this->menuExtensions as $extend) {
+            $extend($root, $user);
+        }
+
+        return $root->entries($this, $user);
+    }
+
+    /** @return array<string, \Kabinet\Resource> every registered resource by name, whoever asks, in registration order */
+    public function registeredResources(): array
+    {
+        return $this->resources;
+    }
+
+    /** @return array<string, Page> every registered page by name, whoever asks, in registration order */
+    public function registeredPages(): array
+    {
+        return $this->pages;
+    }
+
+    /**
+     * A check every page must pass besides its own `allows`, such as a permissions plugin's: a page
+     * opens only when each returns true.
+     *
+     * @param  Closure(object, Page): bool  $guard
+     */
+    public function guardPages(Closure $guard): self
+    {
+        $this->pageGuards[] = $guard;
+
+        return $this;
+    }
+
+    /** Whether `user` may open `page`: every guard and the page itself allow it. */
+    public function opens(Page $page, object $user): bool
+    {
+        foreach ($this->pageGuards as $guard) {
+            if ($guard($user, $page) !== true) {
+                return false;
+            }
+        }
+
+        return $page->allows($user);
+    }
+
+    /** The registered resource called `name`, whoever asks; null when there is none. */
+    public function registeredResource(string $name): ?Resource
+    {
+        return $this->resources[$name] ?? null;
+    }
+
+    /** The registered page called `name`, whoever asks; null when there is none. */
+    public function registeredPage(string $name): ?Page
+    {
+        return $this->pages[$name] ?? null;
+    }
+
+    /** The resource called `name`, if `user` may open it: unknown is 404, off limits is 403. */
+    public function get(string $name, object $user): Resource
+    {
+        $resource = $this->resources[$name] ?? throw new HttpError(404);
+
+        return $resource->viewableBy($user) ? $resource : throw new HttpError(403);
+    }
+
+    /** @return list<array{name: string, label: string, group?: list<string>, icon?: string}> the menu: only resources `user` may open */
+    public function links(object $user): array
+    {
+        return array_map(fn (Resource $resource) => self::menuItem($resource::NAME, $resource::LABEL, $resource::GROUP, $resource::ICON), $this->viewable($user));
+    }
+
+    /** @return list<\Kabinet\Resource> the resources `user` may open, in menu order */
+    public function viewable(object $user): array
+    {
+        return array_values(array_filter($this->resources, fn (Resource $resource) => $resource->viewableBy($user)));
+    }
+
+    /**
+     * Global search: up to 5 records of each resource in `user`'s menu, found by its own list search,
+     * in menu order; resources with none are left out.
+     *
+     * @return list<array{resource: string, label: string, records: list<array>}>
+     */
+    public function search(object $user, string $term): array
+    {
+        $groups = [];
+        foreach ($this->viewable($user) as $resource) {
+            $records = $resource->search($user, $term);
+            if ($records !== []) {
+                $groups[] = ['resource' => $resource::NAME, 'label' => $resource::LABEL, 'records' => $records];
+            }
+        }
+
+        return $groups;
+    }
+
+    /** The page called `name`, if `user` may open it: unknown is 404, off limits is 403. */
+    public function getPage(string $name, object $user): Page
+    {
+        $page = $this->pages[$name] ?? throw new HttpError(404);
+
+        return $this->opens($page, $user) ? $page : throw new HttpError(403);
+    }
+
+    /**
+     * The metric called `name` with its resource, if `user` may see it: they may view the resource and
+     * the metric allows them. Unknown is 404, off limits is 403.
+     *
+     * @return array{\Kabinet\Resource, Metric}
+     */
+    public function metric(string $name, object $user): array
+    {
+        $metric = $this->metrics[$name] ?? throw new HttpError(404);
+
+        return $this->showsMetric($name, $user) ? $metric : throw new HttpError(403);
+    }
+
+    private function showsMetric(string $name, object $user): bool
+    {
+        [$resource, $metric] = $this->metrics[$name];
+
+        return $resource->viewableBy($user) && $metric->allows($user);
+    }
+
+    /** @return list<array{name: string, label: string, group?: list<string>, icon?: string}> the pages `user` may open */
+    public function pageLinks(object $user): array
+    {
+        $allowed = array_filter($this->pages, fn (Page $page) => $this->opens($page, $user));
+
+        return array_values(array_map(fn (Page $page) => self::menuItem($page::NAME, $page::LABEL, $page::GROUP, $page::ICON), $allowed));
+    }
+
+    /** A menu entry: `group` and `icon` only when it has them. */
+    private static function menuItem(string $name, string $label, array $group, ?string $icon): array
+    {
+        return ['name' => $name, 'label' => $label, ...($group === [] ? [] : ['group' => $group]), ...($icon === null ? [] : ['icon' => $icon])];
+    }
+
+    /**
+     * Checks every tree, of custom pages and of resources' `pages`, against the registered resources,
+     * every resource's field and filter dependencies (`depends_on`, `visible_when`, a column's
+     * `filter` and `edit`) and its infolist's keys: a mistake in one is the developer's bug, so it fails the boot,
+     * not a request. Call it once, after the last registration (a page may name a resource registered after it).
+     */
+    public function validate(): self
+    {
+        foreach ($this->pages as $name => $page) {
+            $this->validateTree($page->layout(), "Page `{$name}`", []);
+        }
+        foreach ($this->resources as $name => $resource) {
+            $resource->form()->validateDependencies("Resource `{$name}` form");
+            $resource->table()->validate("Resource `{$name}` table", $resource->form(), $resource->hasModel());
+            $resource->hasModel() || self::validateCustom("Resource `{$name}`", $resource);
+            $source = $resource->source();
+            if (($source instanceof Source\Writes || $source instanceof Source\Deletes) && ! $source instanceof Source\Finds) {
+                throw new LogicException("Resource `{$name}`: its source writes or deletes records it can't find; implement `Finds` too.");
+            }
+            foreach (array_filter([$resource::SEARCH_TITLE, $resource::SEARCH_SUBTITLE]) as $key) {
+                $resource->table()->column($key) ?? throw new LogicException("Resource `{$name}`: no column `{$key}` for its search hits.");
+            }
+            foreach ($resource->actions() as $action) {
+                $action->validate("Resource `{$name}`");
+            }
+            $resource->infolist()?->validate("Resource `{$name}` infolist", $resource->form(), $resource->table());
+            foreach ($resource->metrics() as $metric) {
+                $metric->validate("Resource `{$name}` metric `{$metric->name}`");
+            }
+            foreach ($resource->pages() as $screen => $blocks) {
+                $allowed = match ($screen) {
+                    'create' => ['form'],
+                    'view' => ['infolist', 'actions', 'record_filter'],
+                    'edit' => ['form', 'actions', 'record_filter'],
+                    default => [],
+                };
+                $this->validateTree($blocks, "Resource `{$name}` page `{$screen}`", $allowed);
+            }
+        }
+
+        return $this;
+    }
+
+    /**
+     * A resource with a custom source has no model's query or records: no actions (they run on a model's
+     * records), metrics answer by `using`, and a form keeps to fields that need no model.
+     */
+    private static function validateCustom(string $where, Resource $resource): void
+    {
+        $resource->allActions() === [] || throw new LogicException("{$where}: actions run on a model's records; a custom source has none.");
+        foreach ($resource->metrics() as $metric) {
+            $metric->hasUsing() || throw new LogicException("{$where} metric `{$metric->name}`: a custom source's metric answers by `using`.");
+        }
+        foreach ($resource->form()->fields() as $field) {
+            $needsModel = $field instanceof Form\FileUpload || ($field instanceof Form\RelationshipSelect && ! $field->getRelationship()->isReference());
+            $needsModel && throw new LogicException("{$where} field `{$field->key}`: files and model relationships need a model; pick another resource's records with `to()`.");
+        }
+    }
+
+    /** @param  list<string>  $allowed  what only some trees may hold: `form`, `infolist`, `actions`, `record_filter` */
+    private function validateTree(array $blocks, string $where, array $allowed): void
+    {
+        $this->validateGrids($blocks, $where);
+        $leaves = self::leaves($blocks);
+        $tables = array_filter($leaves, fn (array $block) => $block['type'] === 'table');
+        $this->validateMasters($tables, $where);
+        $byId = array_column(array_filter($tables, fn (array $table) => isset($table['id'])), null, 'id');
+        foreach ($leaves as $block) {
+            $this->validateLeaf($block, $where, $allowed, $byId);
+        }
+    }
+
+    /** `columns` is 1..12, or weights 1..12, one per child. */
+    private function validateGrids(array $blocks, string $where): void
+    {
+        foreach ($blocks as $block) {
+            $columns = $block['columns'] ?? null;
+            $inRange = fn ($n) => is_int($n) && $n >= 1 && $n <= 12;
+            if (is_array($columns)) {
+                count($columns) === count($block['children']) || self::fail($where, 'a grid needs one weight per child', $block);
+                array_filter($columns, $inRange) === $columns || self::fail($where, 'grid weights are 1..12', $block);
+            } elseif ($columns !== null && ! $inRange($columns)) {
+                self::fail($where, 'grid `columns` is 1..12', $block);
+            }
+            $this->validateGrids($block['type'] === 'tabs' ? array_merge(...array_column($block['tabs'], 'children')) : ($block['children'] ?? []), $where);
+        }
+    }
+
+    /** Links between the tables of one tree: ids are unique, a `master` is another table of the tree, no cycles. */
+    private function validateMasters(array $tables, string $where): void
+    {
+        $byId = [];
+        foreach ($tables as $table) {
+            if (isset($table['id'])) {
+                isset($byId[$table['id']]) && self::fail($where, "block id `{$table['id']}` is used twice", $table);
+                $byId[$table['id']] = $table;
+            }
+        }
+
+        foreach ($tables as $table) {
+            if (! isset($table['master'])) {
+                continue;
+            }
+            $master = $table['master']['block'];
+            isset($table['record_filter']) && self::fail($where, 'a table takes its parent from `master` or `record_filter`, not both', $table);
+            $master === ($table['id'] ?? null) && self::fail($where, 'a table cannot be its own `master`', $table);
+            isset($byId[$master]) || self::fail($where, "no table `{$master}` on this page for `master`", $table);
+
+            for ($seen = [$table['id'] ?? null]; $master !== null; $master = $byId[$master]['master']['block'] ?? null) {
+                in_array($master, $seen, true) && self::fail($where, "the `master` chain through `{$master}` is a cycle", $table);
+                $seen[] = $master;
+            }
+        }
+    }
+
+    /**
+     * Against the resource's full definition: who may see an action or a filter is the request's business.
+     *
+     * @param  array<string, array>  $tables  the tree's tables by `id`
+     */
+    private function validateLeaf(array $block, string $where, array $allowed, array $tables): void
+    {
+        $fail = fn (string $why) => self::fail($where, $why, $block);
+        if ($block['type'] === 'metric') {
+            [$resource] = $this->metrics[$block['name']] ?? $fail("no metric `{$block['name']}` in the panel");
+            // The card sends the table's filters to the metric's endpoint: they must be its resource's.
+            if (isset($block['table'])) {
+                $table = $tables[$block['table']] ?? $fail("no table `{$block['table']}` on this page for the metric's `table`");
+                $table['resource'] === $resource::NAME || $fail("table `{$block['table']}` lists `{$table['resource']}`, not the metric's resource `".$resource::NAME.'`');
+            }
+
+            return;
+        }
+
+        $resource = $this->resources[$block['resource']] ?? $fail("no resource `{$block['resource']}` in the panel");
+        $belongs = [
+            'form' => 'a `form` block belongs only on a resource\'s create and edit pages',
+            'infolist' => 'an `infolist` block belongs only on a resource\'s view page',
+            'actions' => 'an `actions` block belongs only on a resource\'s view and edit pages',
+        ];
+        if (isset($belongs[$block['type']]) && ! in_array($block['type'], $allowed, true)) {
+            $fail($belongs[$block['type']]);
+        }
+        if (isset($block['record_filter']) && ! in_array('record_filter', $allowed, true)) {
+            $fail('`record_filter` belongs only on a resource\'s view and edit pages');
+        }
+        if (isset($block['form_mode']) && ! in_array($block['form_mode'], ['page', 'modal', 'drawer'], true)) {
+            $fail("form mode `{$block['form_mode']}` is not `page`, `modal` or `drawer`");
+        }
+        if ($block['type'] === 'infolist' && $resource->infolist() === null) {
+            $fail("resource `{$block['resource']}` has no infolist");
+        }
+
+        $actions = array_map(fn (Action $action) => $action->name, $resource->allActions());
+        foreach (array_diff($block['actions'] ?? $block['names'] ?? [], $actions) as $name) {
+            $fail("no action `{$name}` in resource `{$block['resource']}`");
+        }
+
+        $table = $resource->table();
+        $filters = [...array_keys($block['filters'] ?? []), ...array_filter([$block['record_filter'] ?? null, $block['master']['filter'] ?? null])];
+        foreach ($filters as $key) {
+            $table->filter((string) $key) ?? $fail("no filter `{$key}` in resource `{$block['resource']}`");
+        }
+    }
+
+    private static function fail(string $where, string $why, array $block): never
+    {
+        throw new LogicException("{$where}: {$why}, in block ".json_encode($block, JSON_UNESCAPED_SLASHES).'.');
+    }
+
+    /** @return list<array> the tree's leaf blocks (`table`, `form`, `infolist`, `actions`, `metric`), in order */
+    private static function leaves(array $blocks): array
+    {
+        return array_merge(...array_map(fn (array $block) => match (true) {
+            $block['type'] === 'tabs' => self::leaves(array_merge(...array_column($block['tabs'], 'children'))),
+            isset($block['children']) => self::leaves($block['children']),
+            default => [$block],
+        }, $blocks));
+    }
+
+    /**
+     * `blocks` as `user` gets them, for custom pages and resource pages alike: no block of a resource
+     * they may not view (nor a detail of such a table), no metric they may not see, only actions their
+     * resource schema has, and no container left empty by that. A metric block gets what it shows.
+     */
+    public function layout(array $blocks, object $user): array
+    {
+        $tables = array_column(array_filter(self::leaves($blocks), fn (array $block) => isset($block['id'])), null, 'id');
+
+        return $this->prune($blocks, $user, $tables);
+    }
+
+    /** @param  array<string, array>  $tables  the tree's tables by `id` */
+    private function prune(array $blocks, object $user, array $tables): array
+    {
+        return array_values(array_filter(array_map(fn (array $block) => $this->block($block, $user, $tables), $blocks)));
+    }
+
+    private function block(array $block, object $user, array $tables): ?array
+    {
+        if ($block['type'] === 'tabs') {
+            $block['tabs'] = array_values(array_filter(array_map(
+                fn (array $tab) => [...$tab, 'children' => $this->prune($tab['children'], $user, $tables)],
+                $block['tabs'],
+            ), fn (array $tab) => $tab['children'] !== []));
+
+            return $block['tabs'] === [] ? null : $block;
+        }
+        if (isset($block['children'])) {
+            // Keys kept: a grid's weights go with the children that stay.
+            $children = array_filter(array_map(fn (array $child) => $this->block($child, $user, $tables), $block['children']));
+            if (is_array($block['columns'] ?? null)) {
+                $block['columns'] = array_values(array_intersect_key($block['columns'], $children));
+            }
+            $block['children'] = array_values($children);
+
+            return $block['children'] === [] ? null : $block;
+        }
+
+        if ($block['type'] === 'metric') {
+            return $this->showsMetric($block['name'], $user)
+                ? [...$this->metrics[$block['name']][1]->schema(), ...array_intersect_key($block, ['table' => true])]
+                : null;
+        }
+        if (! $this->shows($block, $user, $tables)) {
+            return null;
+        }
+        $resource = $this->resources[$block['resource']];
+        $allowed = fn (array $names) => array_values(array_intersect($names, array_map(fn (Action $action) => $action->name, $resource->actionsFor($user))));
+        if (isset($block['actions'])) {
+            $block['actions'] = $allowed($block['actions']);
+        }
+        if ($block['type'] === 'actions') {
+            $block['names'] = $allowed($block['names']);
+
+            return $block['names'] === [] ? null : $block;
+        }
+
+        return $block;
+    }
+
+    /** `user` may view the block's resource, and its master's up the chain: a detail means nothing without its master. */
+    private function shows(array $block, object $user, array $tables): bool
+    {
+        $master = $block['master']['block'] ?? null; // `validate` saw the resource registered and the chain end
+
+        return $this->resources[$block['resource']]->viewableBy($user)
+            && ($master === null || $this->shows($tables[$master], $user, $tables));
+    }
+}

@@ -1,0 +1,400 @@
+<?php
+
+namespace Kabinet;
+
+use Closure;
+use Kabinet\Form\Field;
+use Kabinet\Form\Form;
+use Kabinet\Http\HttpError;
+use LogicException;
+use Throwable;
+
+/**
+ * A command on one record, on a selection of records, or on none (concept §10), with an optional form.
+ *
+ * An action only says what to do to one record. The panel resolves it, finds the record through
+ * the policy scope, authorizes, validates the form and runs the handler in a transaction, so a
+ * handler can't skip any of those steps.
+ */
+final class Action
+{
+    public const RECORD = 'record';
+
+    public const BULK = 'bulk';
+
+    public const STANDALONE = 'standalone';
+
+    /** The refusal of a record action its `visible` condition leaves out for the record. */
+    public const UNAVAILABLE = 'This action is not available for this record.';
+
+    private string $label;
+
+    private ?string $confirm = null;
+
+    private ?string $group = null;
+
+    private bool $queued = false;
+
+    private bool $destructive = false;
+
+    /** The policy ability each record is checked against; a standalone action's, the model (`standalone`). */
+    private string $ability = 'update';
+
+    /** The state a record must be in: live (`false`), in the trash (`true`), or either (null). */
+    private ?bool $trashed = false;
+
+    /** @var list<Field> */
+    private array $form = [];
+
+    /** @var (Closure(object): bool)|null */
+    private ?Closure $authorize = null;
+
+    /** @var (Closure(object): bool)|null */
+    private ?Closure $visible = null;
+
+    /** @param  Closure(object, object, array): ?Effect  $handler  takes the user, the record (or the records' query) and the values */
+    private function __construct(public readonly string $name, public readonly string $target, private readonly Closure $handler)
+    {
+        $this->label = ucfirst($name);
+    }
+
+    /**
+     * An action on one record, such as `Action::record('ship', fn ($user, $order, $values) => …)`.
+     * `$values` are the form's validated values. It may return an `Effect` for the client.
+     */
+    public static function record(string $name, Closure $handler): self
+    {
+        return new self($name, self::RECORD, $handler);
+    }
+
+    /** An action on each selected record. A record that fails doesn't stop the others. */
+    public static function bulk(string $name, Closure $handler): self
+    {
+        return new self($name, self::BULK, $handler);
+    }
+
+    /**
+     * An action on no record, such as `Action::standalone('import', fn ($user, $records, $values) => …)`.
+     * `$records` are the live records the user may see, as a query: the handler works within them.
+     * It may return an `Effect` for the client.
+     */
+    public static function standalone(string $name, Closure $handler): self
+    {
+        // No record to check: whoever may list the records may run it, until `ability` asks for more.
+        return (new self($name, self::STANDALONE, $handler))->ability('viewAny');
+    }
+
+    /**
+     * The built-in bulk actions of `Resource::bulkDeletes`: `delete`, and for a soft-deleting resource
+     * `restore` and `force_delete`. Each checks its own policy ability, not `update`.
+     *
+     * @param  string  $records  what the confirmations call the records, such as `orders`
+     * @param  Closure(object): bool  $authorize
+     * @return list<self>
+     */
+    public static function deleting(string $records, bool $soft, Closure $authorize): array
+    {
+        $delete = self::bulk('delete', fn ($user, object $record) => Backend::records()->delete($record, force: false))
+            ->checks('delete', trashed: false)->destructive()->confirm("Delete the selected {$records}?");
+        $actions = [$delete];
+        if ($soft) {
+            $actions[] = self::bulk('restore', fn ($user, object $record) => Backend::records()->restore($record))
+                ->checks('restore', trashed: true)->confirm("Restore the selected {$records}?");
+            $actions[] = self::bulk('force_delete', fn ($user, object $record) => Backend::records()->delete($record, force: true))
+                ->checks('forceDelete', trashed: null)->label('Delete permanently')->destructive()
+                ->confirm("Permanently delete the selected {$records}? This can't be undone.");
+        }
+
+        return array_map(fn (self $action) => $action->authorize($authorize), $actions);
+    }
+
+    /**
+     * Who may run the action at all, such as `->authorize(fn (User $user) => $user->role === Role::Editor)`.
+     * Filament's word: `visible` only shapes the UI, `authorize` is the check. Here one implies the
+     * other — an action the user may not run is absent from the schema too.
+     *
+     * @param  Closure(object): bool  $authorize
+     */
+    public function authorize(Closure $authorize): self
+    {
+        $this->authorize = $authorize;
+
+        return $this;
+    }
+
+    public function allows(object $user): bool
+    {
+        return $this->authorize === null || ($this->authorize)($user) === true;
+    }
+
+    /**
+     * Which records a record action is for now, such as `->visible(fn (Order $order) => $order->status === OrderStatus::Paid)`.
+     * Another record leaves it out of its `can.actions`, and running it there is refused (403) before the handler.
+     *
+     * @param  Closure(object): bool  $visible
+     */
+    public function visible(Closure $visible): self
+    {
+        if ($this->target !== self::RECORD) {
+            throw new LogicException("Action `{$this->name}`: only record actions depend on the record.");
+        }
+        $this->visible = $visible;
+
+        return $this;
+    }
+
+    public function isVisibleFor(object $record): bool
+    {
+        return $this->visible === null || ($this->visible)($record);
+    }
+
+    /**
+     * Whether `user` may run this record action on `record` now, checked as its endpoint checks: they
+     * may run it at all, the record is live, the policy grants the action's ability and `visible` holds.
+     */
+    public function runsOn(object $user, object $record): bool
+    {
+        return $this->target === self::RECORD && $this->allows($user) && ! Trash::holds($record)
+            && Backend::access()->allows($user, $this->ability, $record) && $this->isVisibleFor($record);
+    }
+
+    public function label(string $label): self
+    {
+        $this->label = $label;
+
+        return $this;
+    }
+
+    public function getLabel(): string
+    {
+        return $this->label;
+    }
+
+    /**
+     * The policy ability each record is checked against: `update` by default, `view` for an action
+     * that only reads the record, such as one that downloads it. A standalone action checks it on the
+     * model, `viewAny` by default.
+     */
+    public function ability(string $ability): self
+    {
+        $this->ability = $ability;
+
+        return $this;
+    }
+
+    public function getAbility(): string
+    {
+        return $this->ability;
+    }
+
+    /** Asks the user this question before running. */
+    public function confirm(string $question): self
+    {
+        $this->confirm = $question;
+
+        return $this;
+    }
+
+    /** The UI shows the actions of one group together, in a dropdown labeled `group`. */
+    public function group(string $group): self
+    {
+        $this->group = $group;
+
+        return $this;
+    }
+
+    /** It destroys data: the UI shows it red. */
+    public function destructive(): self
+    {
+        $this->destructive = true;
+
+        return $this;
+    }
+
+    /**
+     * Runs in the background: the request only validates and answers 202 with a run to poll. A
+     * queued standalone action's handler runs in the worker as `fn ($user, $records, $values, Run $run)`
+     * and returns the `BulkResult` the run reports; it may leave a file on the run (`Run::keepFile`).
+     */
+    public function queued(): self
+    {
+        if ($this->target === self::RECORD) {
+            throw new LogicException("Action `{$this->name}`: only bulk and standalone actions can be queued.");
+        }
+        $this->queued = true;
+
+        return $this;
+    }
+
+    public function isQueued(): bool
+    {
+        return $this->queued;
+    }
+
+    /** Adds a field to the action's form. */
+    public function field(Field $field): self
+    {
+        $this->form[] = $field;
+
+        return $this;
+    }
+
+    public function schema(string $resource, object $user): array
+    {
+        $schema = ['name' => $this->name, 'label' => $this->label, 'target' => $this->target];
+        if ($this->group !== null) {
+            $schema['group'] = $this->group;
+        }
+        if ($this->destructive) {
+            $schema['destructive'] = true;
+        }
+        if ($this->confirm !== null) {
+            $schema['confirm'] = $this->confirm;
+        }
+        if ($this->queued) {
+            $schema['queued'] = true;
+        }
+        $form = $this->form($user)->schema($resource);
+        if ($form) {
+            $schema['form'] = $form;
+        }
+
+        return $schema;
+    }
+
+    /** `values` that came as text, such as a multipart command's parts, as JSON carries them: through each field's `fromCell`. */
+    public function fromText(array $values): array
+    {
+        foreach ($this->form as $field) {
+            if (array_key_exists($field->key, $values)) {
+                $values[$field->key] = $field->fromCell($values[$field->key]);
+            }
+        }
+
+        return $values;
+    }
+
+    /** The form's values the user may write, validated: see `Form::accept`. */
+    public function accept(array $values, object $user): array
+    {
+        return $this->form($user)->accept($values, $user);
+    }
+
+    /**
+     * Runs on one selected record: found through the scope, in the state it wants (live by default),
+     * authorized (as an update by default), in its own transaction. Returns why it didn't run
+     * (`not_found`, `deleted`, `not_deleted`, `forbidden`, `in_use`, a refusal's message, `error`),
+     * or null when it did.
+     */
+    public function apply(Resource $resource, object $user, string $id, array $values): ?string
+    {
+        try {
+            return $this->attempt($resource, $user, $id, $values);
+        } catch (Throwable $failure) {
+            // A failure isn't the user's business, but it mustn't stop the other records.
+            Backend::events()->report($failure);
+
+            return 'error';
+        }
+    }
+
+    /**
+     * As `apply`, but a failure (not a refusal) is thrown: a queued job lets the queue retry it.
+     */
+    public function attempt(Resource $resource, object $user, string $id, array $values): ?string
+    {
+        $record = $resource->find($user, $id);
+        if ($record === null) {
+            return 'not_found';
+        }
+        $state = Trash::refusal($record, $this->trashed);
+        if ($state !== null) {
+            return $state;
+        }
+        if (! Backend::access()->allows($user, $this->ability, $record)) {
+            return 'forbidden';
+        }
+        try {
+            $this->runOn($resource, $user, $record, $values);
+
+            return null;
+        } catch (Throwable $failure) {
+            // A refusal meant for the user, such as `abort(409, 'Out of stock')`.
+            $refusal = self::refusal($failure);
+            if ($refusal !== null) {
+                return $refusal->getMessage();
+            }
+            if (Trash::inUse($failure)) {
+                return 'in_use';
+            }
+
+            throw $failure;
+        }
+    }
+
+    /**
+     * Runs the handler on one record in its own transaction, where it then tells the listeners what
+     * the handler did to the record (`Resource::acted`): an exception rolls back every write.
+     * Returns the handler's effect, if any.
+     */
+    public function runOn(Resource $resource, object $user, object $record, array $values): ?Effect
+    {
+        return self::effect($user, Backend::records()->transaction(function () use ($resource, $user, $record, $values) {
+            $before = $resource->snapshot($record);
+            $wasTrashed = Trash::holds($record);
+            $result = ($this->handler)($user, $record, $values);
+            $resource->acted($user, $record, $this->name, $before, $wasTrashed);
+
+            return $result;
+        }));
+    }
+
+    /**
+     * Runs a standalone action's handler on the user's records, in its own transaction. What it
+     * changes is the handler's own business: no `RecordChanged`.
+     */
+    public function run(object $user, object $records, array $values): ?Effect
+    {
+        return self::effect($user, Backend::records()->transaction(fn () => ($this->handler)($user, $records, $values)));
+    }
+
+    /** `failure` as a refusal meant for the user (a 4xx with its message), or null: the core's own `HttpError` or the framework's. */
+    public static function refusal(Throwable $failure): ?HttpError
+    {
+        $error = $failure instanceof HttpError ? $failure : Backend::access()->refusal($failure);
+
+        return $error !== null && $error->status < 500 ? $error : null;
+    }
+
+    /** A handler written as `fn (…) => $record->delete()` returns whatever that returns: only an `Effect` is one. */
+    private static function effect(object $user, mixed $result): ?Effect
+    {
+        return $result instanceof Effect ? $result->deliverTo($user) : null;
+    }
+
+    /** Runs a queued standalone action's handler, in the worker's transaction (`RunStandalone`). */
+    public function work(object $user, object $records, array $values, Run $run): BulkResult
+    {
+        return ($this->handler)($user, $records, $values, $run);
+    }
+
+    /** The startup check of the form's dependencies; `where` names the resource in the message. */
+    public function validate(string $where): void
+    {
+        Form::make($this->form)->validateDependencies("{$where} action `{$this->name}`");
+    }
+
+    private function checks(string $ability, ?bool $trashed): self
+    {
+        $this->ability = $ability;
+        $this->trashed = $trashed;
+
+        return $this;
+    }
+
+    /** The form as `user` gets it: the same `visible` / `readonly` rules as a record's form. */
+    private function form(object $user): Form
+    {
+        return Form::make($this->form)->for($user);
+    }
+}

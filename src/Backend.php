@@ -1,0 +1,169 @@
+<?php
+
+namespace Kabinet;
+
+use Closure;
+use Kabinet\Ports\Access;
+use Kabinet\Ports\Events;
+use Kabinet\Ports\Files;
+use Kabinet\Ports\Notifications;
+use Kabinet\Ports\Queries;
+use Kabinet\Ports\Queue;
+use Kabinet\Ports\Records;
+use Kabinet\Ports\Relations;
+use LogicException;
+
+/**
+ * The framework behind the core: its adapter sets the ports once, at boot (`use`).
+ *
+ * ponytail: one backend per process, held statically, as declarations (`TextInput::make`) are built
+ * with no panel at hand; pass it down from `Panel` if two frameworks ever share a process.
+ */
+final class Backend
+{
+    private static ?self $current = null;
+
+    /** Where the app mounts the API (`mount`). */
+    private static string $prefix = '/kabinet';
+
+    /** @var array{default: string, switcher?: true, name?: string, picker?: true} the bootstrap's `theme` (`theme`) */
+    private static array $theme = ['default' => 'system'];
+
+    /** The app's secret (`sign`): what makes a `signature` unguessable. */
+    private static string $key = '';
+
+    private function __construct(
+        private readonly Records $records,
+        private readonly Queries $queries,
+        private readonly Relations $relations,
+        private readonly Access $access,
+        private readonly Files $files,
+        private readonly Queue $queue,
+        private readonly Events $events,
+        private readonly Notifications $notifications,
+    ) {}
+
+    /**
+     * Sets the ports: a boot starts over, so wrappers of an earlier one (`wrapAccess`) are gone. An app
+     * booted again, as each test of a framework's suite is, builds its panel and wraps again.
+     */
+    public static function use(Records $records, Queries $queries, Relations $relations, Access $access, Files $files, Queue $queue, Events $events, Notifications $notifications): void
+    {
+        self::$current = new self($records, $queries, $relations, $access, $files, $queue, $events, $notifications);
+    }
+
+    /**
+     * Puts `wrap(access)` in the access port's place, such as a permissions plugin layered over the
+     * framework's policies. Call it after `use`.
+     *
+     * @param  Closure(Access): Access  $wrap
+     */
+    public static function wrapAccess(Closure $wrap): void
+    {
+        $now = self::current();
+        self::$current = new self($now->records, $now->queries, $now->relations, $wrap($now->access), $now->files, $now->queue, $now->events, $now->notifications);
+    }
+
+    /** The path the app serves the API under, such as `/kabinet` (the default) or `/admin/api`. */
+    public static function mount(string $prefix): void
+    {
+        self::$prefix = '/'.trim($prefix, '/');
+    }
+
+    public static function prefix(): string
+    {
+        return self::$prefix;
+    }
+
+    /**
+     * The look the panel opens in, `system` (the device's), `light` or `dark`, and whether users may
+     * switch it; the visual theme it opens in (`name`, a frontend theme plugin's, such as `slate`; `null`:
+     * the panel's default) and whether users may pick another. Without a call: the device's look and the
+     * default theme, nothing to switch.
+     */
+    public static function theme(string $default, bool $switcher = false, ?string $name = null, bool $picker = false): void
+    {
+        if (! in_array($default, ['system', 'light', 'dark'], true)) {
+            throw new LogicException("Theme `{$default}`: expected `system`, `light` or `dark`.");
+        }
+        if ($name === '') {
+            throw new LogicException('Theme name: expected a name or `null` (the default theme), not an empty string.');
+        }
+        // The protocol writes flags only as `true`: an off switcher or picker is absent.
+        self::$theme = ['default' => $default]
+            + ($switcher ? ['switcher' => true] : [])
+            + ($name !== null ? ['name' => $name] : [])
+            + ($picker ? ['picker' => true] : []);
+    }
+
+    /** @return array{default: string, switcher?: true, name?: string, picker?: true} */
+    public static function themeSettings(): array
+    {
+        return self::$theme;
+    }
+
+    /** The app's secret key (Laravel's `APP_KEY`, Symfony's `kernel.secret`), which `signature` keys its hashes with. */
+    public static function sign(string $key): void
+    {
+        self::$key = $key;
+    }
+
+    /** A keyed hash of `data`: one a client can't recompute, so it can't test guesses of what went in. */
+    public static function signature(string $data): string
+    {
+        self::$key !== '' || throw new LogicException('No secret key: the adapter calls `Backend::sign()` with the app\'s.');
+
+        return hash_hmac('sha256', $data, self::$key);
+    }
+
+    /** `path` of the API (`/downloads/1`) as the client requests it: under the app's prefix. */
+    public static function url(string $path): string
+    {
+        return self::$prefix.$path;
+    }
+
+    public static function records(): Records
+    {
+        return self::current()->records;
+    }
+
+    public static function queries(): Queries
+    {
+        return self::current()->queries;
+    }
+
+    public static function relations(): Relations
+    {
+        return self::current()->relations;
+    }
+
+    public static function access(): Access
+    {
+        return self::current()->access;
+    }
+
+    public static function files(): Files
+    {
+        return self::current()->files;
+    }
+
+    public static function queue(): Queue
+    {
+        return self::current()->queue;
+    }
+
+    public static function events(): Events
+    {
+        return self::current()->events;
+    }
+
+    public static function notifications(): Notifications
+    {
+        return self::current()->notifications;
+    }
+
+    private static function current(): self
+    {
+        return self::$current ?? throw new LogicException('No kabinet backend: an adapter sets it at boot.');
+    }
+}

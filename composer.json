@@ -1,0 +1,34 @@
+{
+    "name": "kabinet/core",
+    "description": "Build business applications in Rust, PHP or Go. Customize everything in Vue. The framework-free PHP core: declarative resources and pages served over the panel's JSON protocol, behind ports an adapter implements.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["admin", "panel", "back-office", "kabinet"],
+    "homepage": "https://kabinethq.com",
+    "require": {
+        "php": "^8.3"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Kabinet\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Kabinet\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "scripts": {
+        "test": "phpunit"
+    }
+}
