@@ -30,6 +30,12 @@ class Repeater extends Field
         return $this;
     }
 
+    /** @return list<Field> */
+    public function rowFields(): array
+    {
+        return $this->fields;
+    }
+
     public function minItems(int $min): static
     {
         $this->rules[] = Rule::of(fn (mixed $rows) => count($rows ?? []) >= $min ? null : 'The :attribute field must have at least :min items.', ['min' => $min]);

@@ -16,6 +16,7 @@
     "The :attribute field must be a number.": "Поле :attribute має бути числом.",
     "The :attribute field must be at least :min.": "Поле :attribute має бути не меншим за :min.",
     "The :attribute field must be a list of rows.": "Поле :attribute має бути списком рядків.",
+    "The :attribute field must be a list of blocks.": "Поле :attribute має бути списком блоків.",
     "The :attribute field must have at least :min items.": "Поле :attribute має містити щонайменше :min елементів.",
     "The :attribute field must not have more than :max items.": "Поле :attribute має містити не більше :max елементів.",
     "The :attribute field must be text.": "Поле :attribute має бути текстом.",
