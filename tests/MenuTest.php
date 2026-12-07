@@ -3,7 +3,7 @@
 namespace Kabinet\Tests;
 
 use Kabinet\Menu;
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 use Kabinet\Tests\Fixtures\Customers;
 use Kabinet\Tests\Fixtures\Dashboard;
 use Kabinet\Tests\Fixtures\Invoices;
@@ -27,9 +27,9 @@ final class MenuTest extends TestCase
         $this->clerk = (object) ['id' => 2, 'admin' => false];
     }
 
-    private function panel(): Panel
+    private function kabinet(): Kabinet
     {
-        return (new Panel)->resource(Orders::class)->resource(Customers::class)->resource(Secrets::class)
+        return (new Kabinet)->resource(Orders::class)->resource(Customers::class)->resource(Secrets::class)
             ->page(Dashboard::class)->page(Reports::class);
     }
 
@@ -45,14 +45,14 @@ final class MenuTest extends TestCase
             ]],
             ['label' => 'Dashboard', 'page' => 'dashboard'],
             ['label' => 'Secrets', 'resource' => 'secrets'],
-        ], $this->panel()->menuFor($this->admin));
+        ], $this->kabinet()->menuFor($this->admin));
     }
 
     public function test_a_group_with_a_sort_of_its_own_keeps_it(): void
     {
-        $panel = $this->panel()->extendMenu(fn (Menu $menu) => $menu->in('Sales')->sort(5));
+        $kabinet = $this->kabinet()->extendMenu(fn (Menu $menu) => $menu->in('Sales')->sort(5));
 
-        $this->assertSame(['Dashboard', 'Secrets', 'Sales'], array_column($panel->menuFor($this->admin), 'label'));
+        $this->assertSame(['Dashboard', 'Secrets', 'Sales'], array_column($kabinet->menuFor($this->admin), 'label'));
     }
 
     public function test_entries_the_user_may_not_open_are_left_out(): void
@@ -63,12 +63,12 @@ final class MenuTest extends TestCase
                 ['label' => 'Orders', 'icon' => 'shopping-cart', 'resource' => 'orders'],
             ]],
             ['label' => 'Dashboard', 'page' => 'dashboard'],
-        ], $this->panel()->menuFor($this->clerk));
+        ], $this->kabinet()->menuFor($this->clerk));
     }
 
     public function test_the_app_may_build_the_whole_menu(): void
     {
-        $panel = $this->panel()->menu(fn (Menu $menu) => $menu->add(
+        $kabinet = $this->kabinet()->menu(fn (Menu $menu) => $menu->add(
             Menu::group('Shop', [Menu::resource(Orders::class)->label('All orders')->sort(2), Menu::resource(Secrets::class)->sort(1)])->icon('store'),
             Menu::page(Dashboard::class)->sort(10),
         ));
@@ -79,62 +79,62 @@ final class MenuTest extends TestCase
                 ['label' => 'All orders', 'icon' => 'shopping-cart', 'resource' => 'orders'],
             ]],
             ['label' => 'Dashboard', 'page' => 'dashboard'],
-        ], $panel->menuFor($this->admin));
+        ], $kabinet->menuFor($this->admin));
     }
 
     public function test_a_group_left_empty_for_the_user_is_left_out(): void
     {
-        $panel = $this->panel()->menu(fn (Menu $menu) => $menu->add(
+        $kabinet = $this->kabinet()->menu(fn (Menu $menu) => $menu->add(
             Menu::group('Admin', [Menu::resource(Secrets::class), Menu::page(Reports::class)]),
             Menu::page(Dashboard::class),
         ));
 
-        $this->assertSame([['label' => 'Dashboard', 'page' => 'dashboard']], $panel->menuFor($this->clerk));
+        $this->assertSame([['label' => 'Dashboard', 'page' => 'dashboard']], $kabinet->menuFor($this->clerk));
     }
 
     public function test_can_hides_an_entry_and_only_true_shows_it(): void
     {
-        $panel = $this->panel()->menu(fn (Menu $menu) => $menu->add(
+        $kabinet = $this->kabinet()->menu(fn (Menu $menu) => $menu->add(
             Menu::resource(Orders::class)->can(fn (object $user) => $user->admin),
             Menu::group('Truthy', [Menu::page(Dashboard::class)])->can(fn () => 1),
         ));
 
-        $this->assertSame([], $panel->menuFor($this->clerk));
-        $this->assertSame(['Orders'], array_column($panel->menuFor($this->admin), 'label'));
+        $this->assertSame([], $kabinet->menuFor($this->clerk));
+        $this->assertSame(['Orders'], array_column($kabinet->menuFor($this->admin), 'label'));
     }
 
     public function test_modules_add_to_existing_groups_and_make_new_ones(): void
     {
-        $panel = $this->panel()
+        $kabinet = $this->kabinet()
             ->extendMenu(fn (Menu $menu) => $menu->in('Sales')->add(Menu::page(Dashboard::class)->label('Sales board')->sort(-10)))
             ->extendMenu(fn (Menu $menu) => $menu->in('Tools', 'Hidden')->icon('wrench')->add(Menu::resource(Secrets::class)));
 
-        $sales = $panel->menuFor($this->admin)[0];
+        $sales = $kabinet->menuFor($this->admin)[0];
         $this->assertSame('Sales', $sales['label']);
         $this->assertSame('Sales board', $sales['items'][0]['label']);
         $this->assertSame(
             ['label' => 'Tools', 'items' => [['label' => 'Hidden', 'icon' => 'wrench', 'items' => [['label' => 'Secrets', 'resource' => 'secrets']]]]],
-            array_values(array_filter($panel->menuFor($this->admin), fn (array $entry) => $entry['label'] === 'Tools'))[0],
+            array_values(array_filter($kabinet->menuFor($this->admin), fn (array $entry) => $entry['label'] === 'Tools'))[0],
         );
     }
 
     public function test_extensions_also_extend_the_apps_own_menu_and_get_the_user(): void
     {
-        $panel = $this->panel()
+        $kabinet = $this->kabinet()
             ->menu(fn (Menu $menu) => $menu->add(Menu::page(Dashboard::class)))
             ->extendMenu(fn (Menu $menu, object $user) => $user->admin ? $menu->add(Menu::resource(Secrets::class)) : null);
 
-        $this->assertSame(['Dashboard', 'Secrets'], array_column($panel->menuFor($this->admin), 'label'));
-        $this->assertSame(['Dashboard'], array_column($panel->menuFor($this->clerk), 'label'));
+        $this->assertSame(['Dashboard', 'Secrets'], array_column($kabinet->menuFor($this->admin), 'label'));
+        $this->assertSame(['Dashboard'], array_column($kabinet->menuFor($this->clerk), 'label'));
     }
 
     public function test_a_link_to_an_unregistered_resource_is_the_developers_bug(): void
     {
-        $panel = (new Panel)->menu(fn (Menu $menu) => $menu->add(Menu::resource(Orders::class)));
+        $kabinet = (new Kabinet)->menu(fn (Menu $menu) => $menu->add(Menu::resource(Orders::class)));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('the resource `orders` is not registered');
-        $panel->menuFor($this->admin);
+        $kabinet->menuFor($this->admin);
     }
 
     public function test_a_link_takes_no_entries(): void
@@ -145,7 +145,7 @@ final class MenuTest extends TestCase
 
     public function test_a_group_is_found_by_its_key_whatever_its_label(): void
     {
-        $panel = $this->panel()
+        $kabinet = $this->kabinet()
             ->menu(fn (Menu $menu) => $menu->add(
                 Menu::group('Магазин', [Menu::resource(Orders::class)], key: 'shop'),
                 Menu::group('Статистика', [Menu::page(Dashboard::class)], key: 'shop-stats'),
@@ -160,7 +160,7 @@ final class MenuTest extends TestCase
             ['label' => 'Магазин', 'items' => [['label' => 'Передплата', 'resource' => 'customers'], ['label' => 'Orders', 'icon' => 'shopping-cart', 'resource' => 'orders']]],
             ['label' => 'Статистика', 'items' => [['label' => 'Dashboard', 'page' => 'dashboard'], ['label' => 'Передплата', 'resource' => 'secrets']]],
             ['label' => 'Банк', 'icon' => 'landmark', 'items' => [['label' => 'Банк', 'url' => '/legacy/bank']]],
-        ], $panel->menuFor($this->admin));
+        ], $kabinet->menuFor($this->admin));
     }
 
     public function test_a_link_goes_only_to_a_path_or_a_web_url(): void
@@ -179,7 +179,7 @@ final class MenuTest extends TestCase
 
     public function test_a_resource_link_opens_a_filtered_list_a_record_or_the_create_form(): void
     {
-        $panel = $this->panel()->menu(fn (Menu $menu) => $menu->add(
+        $kabinet = $this->kabinet()->menu(fn (Menu $menu) => $menu->add(
             Menu::resource(Orders::class)->label('Paid')->filters(['status' => 'paid', 'total' => ['min' => '5']]),
             Menu::resource(Orders::class)->label('Order 7')->record(7),
             Menu::resource(Orders::class)->label('New order')->create(),
@@ -189,7 +189,7 @@ final class MenuTest extends TestCase
             ['label' => 'Paid', 'icon' => 'shopping-cart', 'resource' => 'orders', 'filters' => ['status' => 'paid', 'total' => ['min' => '5']]],
             ['label' => 'Order 7', 'icon' => 'shopping-cart', 'resource' => 'orders', 'record' => '7'],
             ['label' => 'New order', 'icon' => 'shopping-cart', 'resource' => 'orders', 'create' => true],
-        ], $panel->menuFor($this->admin));
+        ], $kabinet->menuFor($this->admin));
     }
 
     public function test_only_one_place_in_a_resource_and_only_on_a_resource_link(): void
@@ -206,8 +206,8 @@ final class MenuTest extends TestCase
 
     public function test_label_and_group_may_come_from_methods_instead_of_constants(): void
     {
-        $panel = (new Panel)->resource(Invoices::class);
+        $kabinet = (new Kabinet)->resource(Invoices::class);
 
-        $this->assertSame([['label' => 'Продажі', 'items' => [['label' => 'Рахунки', 'resource' => 'invoices']]]], $panel->menuFor($this->admin));
+        $this->assertSame([['label' => 'Продажі', 'items' => [['label' => 'Рахунки', 'resource' => 'invoices']]]], $kabinet->menuFor($this->admin));
     }
 }

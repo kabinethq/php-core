@@ -6,7 +6,7 @@ namespace Kabinet;
  * The blocks a page is built from (`Page`, a resource's `pages()`), as their protocol JSON.
  * A block names a resource, or a resource's metric, and uses its endpoints and policy, so a page needs
  * no data API of its own.
- * `Panel::layout` drops what a user may not see. Optional keys without a value are left out.
+ * `Kabinet::layout` drops what a user may not see. Optional keys without a value are left out.
  */
 final class Block
 {

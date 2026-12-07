@@ -7,7 +7,7 @@ use Kabinet\Form\RelationshipSelect;
 use Kabinet\Form\Select;
 use Kabinet\Http\Api;
 use Kabinet\Http\Request;
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 use Kabinet\Resource;
 use Kabinet\Table\Table;
 use Kabinet\Tests\TestCase;
@@ -17,7 +17,7 @@ final class OptionsEndpointTest extends TestCase
 {
     public function test_a_select_parent_must_offer_the_value(): void
     {
-        $api = new Api((new Panel)->resource(Customers::class));
+        $api = new Api((new Kabinet)->resource(Customers::class));
         $request = new Request($this->user, query: ['depends' => ['country' => 'xx']]);
 
         $this->assertSame(['data' => []], $api->options($request, 'customers', 'city_id')->data);

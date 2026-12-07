@@ -11,7 +11,7 @@ use Kabinet\Table\ListQuery;
 use LogicException;
 
 /** A registry of resources and pages, which the adapter serves over the panel's JSON API (`Http\Api`). */
-final class Panel
+final class Kabinet
 {
     /** @var array<string, \Kabinet\Resource> by name, in registration order: the menu's */
     private array $resources = [];
@@ -202,7 +202,7 @@ final class Panel
      * Builds the whole menu instead of the one made from the resources and pages: `build` adds entries to the
      * menu's root, per request, for the signed-in user. A resource or page left out stays reachable by its URL.
      *
-     *     $panel->menu(fn (Menu $menu, User $user) => $menu->add(
+     *     $kabinet->menu(fn (Menu $menu, User $user) => $menu->add(
      *         Menu::page(DashboardPage::class),
      *         Menu::group('Catalog', [Menu::resource(ProductResource::class)])->icon('package'),
      *     ));

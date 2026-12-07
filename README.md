@@ -27,12 +27,12 @@ events and notifications through the ports in `Kabinet\Ports`, which an adapter 
 with `Kabinet\Backend::use(...)`. The HTTP side is `Kabinet\Http\Api`: a plain `Kabinet\Http\Request` in, a plain
 `Kabinet\Http\Response` out.
 
-The app builds a `Kabinet\Panel` with its resources and pages:
+The app builds a `Kabinet\Kabinet` with its resources and pages:
 
 ```php
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 
-$panel = (new Panel)
+$kabinet = (new Kabinet)
     ->allow(fn (User $user) => $user->is_staff)   // who may sign in
     ->resource(OrderResource::class)
     ->page(DashboardPage::class)

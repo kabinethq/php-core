@@ -10,7 +10,7 @@ use Kabinet\Http\Api;
 use Kabinet\Http\HttpError;
 use Kabinet\Http\Request;
 use Kabinet\Key;
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 use Kabinet\Resource;
 use Kabinet\Source\ArraySource;
 use Kabinet\Source\Finds;
@@ -169,24 +169,24 @@ final class SourcesTest extends TestCase
     public function test_a_custom_source_has_nothing_that_needs_a_model(): void
     {
         $this->expectException(LogicException::class);
-        (new Panel)->resource(ModelFilterReport::class)->validate();
+        (new Kabinet)->resource(ModelFilterReport::class)->validate();
     }
 
     public function test_a_source_that_writes_finds_its_records(): void
     {
         $this->expectExceptionMessage('writes or deletes records it can\'t find');
-        (new Panel)->resource(KeylessWrites::class)->validate();
+        (new Kabinet)->resource(KeylessWrites::class)->validate();
     }
 
     /** @param  class-string<Resource>  ...$resources */
     private function api(string ...$resources): Api
     {
-        $panel = new Panel;
+        $kabinet = new Kabinet;
         foreach ($resources as $resource) {
-            $panel->resource($resource);
+            $kabinet->resource($resource);
         }
 
-        return new Api($panel->validate());
+        return new Api($kabinet->validate());
     }
 
     private function request(array $query = [], string $content = '', array $input = []): Request

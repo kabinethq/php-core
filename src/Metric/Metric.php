@@ -131,7 +131,7 @@ abstract class Metric
         return $this->authorize === null || ($this->authorize)($user) === true;
     }
 
-    /** A definition mistake fails the boot (`Panel::validate`). */
+    /** A definition mistake fails the boot (`Kabinet::validate`). */
     public function validate(string $where): void {}
 
     /** The `metric` block as the protocol carries it. */

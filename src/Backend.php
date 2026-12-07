@@ -18,7 +18,7 @@ use LogicException;
  * The framework behind the core: its adapter sets the ports once, at boot (`use`).
  *
  * ponytail: one backend per process, held statically, as declarations (`TextInput::make`) are built
- * with no panel at hand; pass it down from `Panel` if two frameworks ever share a process.
+ * with no panel at hand; pass it down from `Kabinet` if two frameworks ever share a process.
  */
 final class Backend
 {

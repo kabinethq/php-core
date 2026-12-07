@@ -8,7 +8,7 @@ use LogicException;
 /**
  * A menu entry: a link to a resource (its list, a filtered list, a record or the create form), a page or an
  * address, or a group of entries. The panel builds the menu per user
- * (`Panel::menuFor`): a link to a resource the user may not open, a page they may not see, or an entry
+ * (`Kabinet::menuFor`): a link to a resource the user may not open, a page they may not see, or an entry
  * whose `can` refuses them is left out, and so is a group left empty.
  */
 final class Menu
@@ -188,21 +188,21 @@ final class Menu
     /**
      * This group's entries `user` may see, lowest first, as the bootstrap's `menu` lists them.
      *
-     * @internal the panel's (`Panel::menuFor`)
+     * @internal the panel's (`Kabinet::menuFor`)
      *
      * @return list<array>
      */
-    public function entries(Panel $panel, object $user): array
+    public function entries(Kabinet $kabinet, object $user): array
     {
-        return array_column($this->visible($panel, $user), 'entry');
+        return array_column($this->visible($kabinet, $user), 'entry');
     }
 
     /** @return list<array{entry: array, sort: int}> */
-    private function visible(Panel $panel, object $user): array
+    private function visible(Kabinet $kabinet, object $user): array
     {
         $shown = [];
         foreach ($this->items as $item) {
-            $node = $item->render($panel, $user);
+            $node = $item->render($kabinet, $user);
             if ($node !== null) {
                 $shown[] = $node;
             }
@@ -213,14 +213,14 @@ final class Menu
     }
 
     /** @return array{entry: array, sort: int}|null */
-    private function render(Panel $panel, object $user): ?array
+    private function render(Kabinet $kabinet, object $user): ?array
     {
         if ($this->rule !== null && ($this->rule)($user) !== true) {
             return null;
         }
         $entry = ['label' => $this->label, ...($this->icon === null ? [] : ['icon' => $this->icon])];
         if ($this->kind === 'group') {
-            $children = $this->visible($panel, $user);
+            $children = $this->visible($kabinet, $user);
             if ($children === []) {
                 return null;
             }
@@ -228,8 +228,8 @@ final class Menu
             return ['entry' => $entry + ['items' => array_column($children, 'entry')], 'sort' => $this->sort ?? min(array_column($children, 'sort'))];
         }
         $target = match ($this->kind) {
-            'resource' => $panel->registeredResource($this->target),
-            'page' => $panel->registeredPage($this->target),
+            'resource' => $kabinet->registeredResource($this->target),
+            'page' => $kabinet->registeredPage($this->target),
             'url' => null,
         };
         if ($target === null && $this->kind !== 'url') {
@@ -237,7 +237,7 @@ final class Menu
         }
         $opens = match ($this->kind) {
             'resource' => $target->viewableBy($user) && (! isset($this->opens['create']) || $target->creatable($user)),
-            'page' => $panel->opens($target, $user),
+            'page' => $kabinet->opens($target, $user),
             'url' => true,
         };
 

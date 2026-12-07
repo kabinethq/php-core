@@ -12,7 +12,7 @@ use Kabinet\Form\TextInput;
 use Kabinet\Metric\TrendMetric;
 use Kabinet\Metric\ValueMetric;
 use Kabinet\Page;
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 use Kabinet\Resource;
 use Kabinet\Table\Table;
 use Kabinet\Tests\Fixtures\Products;
@@ -39,7 +39,7 @@ final class BootValidationTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('has no NAME.');
 
-        (new Panel)->resource($nameless::class);
+        (new Kabinet)->resource($nameless::class);
     }
 
     public function test_a_resource_name_is_registered_once(): void
@@ -47,7 +47,7 @@ final class BootValidationTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('NAME `products` is already registered.');
 
-        (new Panel)->resource(Products::class)->resource(Products::class);
+        (new Kabinet)->resource(Products::class)->resource(Products::class);
     }
 
     public function test_a_resource_form_mode_is_page_modal_or_drawer(): void
@@ -72,7 +72,7 @@ final class BootValidationTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('FORM_MODE `popup` is not `page`, `modal` or `drawer`.');
 
-        (new Panel)->resource($popup::class);
+        (new Kabinet)->resource($popup::class);
     }
 
     public function test_a_page_needs_a_name(): void
@@ -88,7 +88,7 @@ final class BootValidationTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('has no NAME.');
 
-        (new Panel)->page($nameless::class);
+        (new Kabinet)->page($nameless::class);
     }
 
     public function test_a_page_name_is_registered_once(): void
@@ -106,7 +106,7 @@ final class BootValidationTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('NAME `home` is already registered.');
 
-        (new Panel)->page($page::class)->page($page::class);
+        (new Kabinet)->page($page::class)->page($page::class);
     }
 
     public function test_a_valid_panel_passes(): void
@@ -293,7 +293,7 @@ final class BootValidationTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Resource `orders` metric `orders_per_day`: a trend needs `ranges`, its days.');
 
-        (new Panel)->resource($resource::class)->validate();
+        (new Kabinet)->resource($resource::class)->validate();
     }
 
     public function test_a_metric_name_is_registered_once_across_resources(): void
@@ -321,7 +321,7 @@ final class BootValidationTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Resource `orders`: metric `total` is already registered.');
 
-        (new Panel)->resource($resource::class);
+        (new Kabinet)->resource($resource::class);
     }
 
     private function expectBlockError(string $why): void
@@ -347,6 +347,6 @@ final class BootValidationTest extends TestCase
         };
         $page::$blocks = $blocks;
 
-        (new Panel)->resource(Products::class)->page($page::class)->validate();
+        (new Kabinet)->resource(Products::class)->page($page::class)->validate();
     }
 }

@@ -12,7 +12,7 @@ use Kabinet\Http\Api;
 use Kabinet\Http\HttpError;
 use Kabinet\Http\Request;
 use Kabinet\Http\UploadedFile;
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 use Kabinet\Ports\Access;
 use Kabinet\Resource;
 use Kabinet\Table\SelectFilter;
@@ -51,7 +51,7 @@ final class StandaloneActionTest extends TestCase
 
     private function import(array $parts): void
     {
-        (new Api((new Panel)->resource(Reports::class)))
+        (new Api((new Kabinet)->resource(Reports::class)))
             ->resourceAction(new Request($this->user, input: $parts, multipart: true), 'reports', 'import');
     }
 }

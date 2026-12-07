@@ -5,7 +5,7 @@ namespace Kabinet\Table;
 /**
  * The list query from the client: `?page=2&per_page=10&sort=-price&search=desk&filter[active]=true`, and for
  * a relation manager `via[resource]=customers&via[record]=7&via[relation]=orders`: the record whose related
- * records it lists. The panel resolves `via` (`Panel::within`) into `parent` and `relation`.
+ * records it lists. The panel resolves `via` (`Kabinet::within`) into `parent` and `relation`.
  *
  * Lenient: a bad `page` or `per_page` falls back to its default, as a stale bookmark should, and a
  * `sort`, `search` or `filter` of the wrong shape counts as absent. Their values are checked

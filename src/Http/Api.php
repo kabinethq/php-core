@@ -13,7 +13,7 @@ use Kabinet\Form\FileUpload;
 use Kabinet\Form\RelationshipSelect;
 use Kabinet\Form\Select;
 use Kabinet\Key;
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 use Kabinet\Protocol;
 use Kabinet\Relationship;
 use Kabinet\Resource;
@@ -52,7 +52,7 @@ final class Api
     public const BULK_LIMIT = 1000;
 
 
-    public function __construct(private readonly Panel $panel) {}
+    public function __construct(private readonly Kabinet $kabinet) {}
 
     public function bootstrap(Request $request): Response
     {
@@ -60,9 +60,9 @@ final class Api
 
         return Response::json([
             'protocol' => Protocol::VERSION,
-            'resources' => $this->panel->links($user),
-            'pages' => $this->panel->pageLinks($user),
-            'menu' => $this->panel->menuFor($user),
+            'resources' => $this->kabinet->links($user),
+            'pages' => $this->kabinet->pageLinks($user),
+            'menu' => $this->kabinet->menuFor($user),
             'theme' => Backend::themeSettings(),
             ...(Backend::timezoneSetting() !== null ? ['timezone' => Backend::timezoneSetting()] : []),
             'locale' => Backend::translator()->locale(),
@@ -71,19 +71,19 @@ final class Api
         ]);
     }
 
-    /** `?q=…`: every resource's own search at once (`Panel::search`). A blank `q` finds nothing. */
+    /** `?q=…`: every resource's own search at once (`Kabinet::search`). A blank `q` finds nothing. */
     public function search(Request $request): Response
     {
         $term = $request->query['q'] ?? null;
 
-        return Response::json(['data' => is_string($term) && trim($term) !== '' ? $this->panel->search($request->user, $term) : []]);
+        return Response::json(['data' => is_string($term) && trim($term) !== '' ? $this->kabinet->search($request->user, $term) : []]);
     }
 
     /** A schema depends on the client's protocol (`Protocol::component`): a cache keeps one per version. */
     public function schema(Request $request, string $resource): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $infolist = $resource->infolistFor($user);
 
         return self::perProtocol([
@@ -102,22 +102,22 @@ final class Api
             ...($infolist === null ? [] : ['infolist' => $infolist->schema()]),
             'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
             'form_mode' => $resource::FORM_MODE,
-            'pages' => array_map(fn (array $blocks) => $this->panel->layout($blocks, $user, $resource), $resource->pages()),
-            ...$this->panel->schemaExtras($resource, $user),
+            'pages' => array_map(fn (array $blocks) => $this->kabinet->layout($blocks, $user, $resource), $resource->pages()),
+            ...$this->kabinet->schemaExtras($resource, $user),
         ]);
     }
 
     public function page(Request $request, string $page): Response
     {
         $user = $request->user;
-        $page = $this->panel->getPage($page, $user);
+        $page = $this->kabinet->getPage($page, $user);
 
         return self::perProtocol([
             'version' => 1,
             'page' => $page::NAME,
             'label' => $page::label(),
             ...($page::heading() === null ? [] : ['title' => $page::heading()]),
-            'layout' => $this->panel->layout($page->layout(), $user),
+            'layout' => $this->kabinet->layout($page->layout(), $user),
         ]);
     }
 
@@ -134,8 +134,8 @@ final class Api
     public function metric(Request $request, string $metric): Response
     {
         $user = $request->user;
-        [$resource, $metric] = $this->panel->metric($metric, $user);
-        $list = $this->panel->within($resource, ListQuery::of($request->query), $user);
+        [$resource, $metric] = $this->kabinet->metric($metric, $user);
+        $list = $this->kabinet->within($resource, ListQuery::of($request->query), $user);
         $list = new ListQuery(search: $list->search, filter: $list->filter, via: $list->via, parent: $list->parent, relation: $list->relation);
         $range = $request->query['range'] ?? null;
         if (! $resource->hasModel()) {
@@ -149,9 +149,9 @@ final class Api
     public function index(Request $request, string $resource): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $table = $resource->table()->for($user);
-        $list = $this->panel->within($resource, ListQuery::of($request->query), $user);
+        $list = $this->kabinet->within($resource, ListQuery::of($request->query), $user);
         $page = $resource->list($user, $list);
         $rows = $resource->rows($table, $page->records, $user);
         $keyed = $resource->source() instanceof Finds;
@@ -178,23 +178,23 @@ final class Api
 
     public function show(Request $request, string $resource, string $id): Response
     {
-        $resource = $this->panel->get($resource, $request->user);
+        $resource = $this->kabinet->get($resource, $request->user);
         $record = self::findScoped($resource, $request->user, $id);
 
         return Response::json(self::read($resource, $request->user, $record));
     }
 
-    /** `GET …/records/{id}/{route}`: what a plugin serves under a record (`Panel::recordRoute`). */
+    /** `GET …/records/{id}/{route}`: what a plugin serves under a record (`Kabinet::recordRoute`). */
     public function recordRoute(Request $request, string $resource, string $id, string $route): Response
     {
-        return $this->panel->serveRecordRoute($route, $request, $resource, $id);
+        return $this->kabinet->serveRecordRoute($route, $request, $resource, $id);
     }
 
     /** The record as its view page shows it: the infolist's entries. A resource without one has no view page. */
     public function view(Request $request, string $resource, string $id): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $infolist = $resource->infolistFor($user) ?? throw new HttpError(404);
         $record = self::findScoped($resource, $user, $id);
         $data = ['id' => $resource->key($record), ...$infolist->read($record, $resource->values($record), $user)];
@@ -205,16 +205,16 @@ final class Api
     public function store(Request $request, string $resource): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $values = self::values(self::input($request));
 
         self::expectSource($resource, Writes::class);
         $resource->allows($user, 'create') || throw new HttpError(403);
         // `via`: made in a relation manager, it is the page record's (the record is read, not changed).
-        $via = $this->panel->within($resource, ListQuery::of($request->query), $user);
-        if ($via->parent !== null && $this->panel->relationOf($via->via['resource'], $via->relation, $user)[1]['links']) {
+        $via = $this->kabinet->within($resource, ListQuery::of($request->query), $user);
+        if ($via->parent !== null && $this->kabinet->relationOf($via->via['resource'], $via->relation, $user)[1]['links']) {
             // Linking the new record changes the page record too.
-            self::authorize($this->panel->get($via->via['resource'], $user), $user, 'update', $via->parent);
+            self::authorize($this->kabinet->get($via->via['resource'], $user), $user, 'update', $via->parent);
         }
         // One transaction: the uploads a create takes are given back if it fails.
         $record = Backend::records()->transaction(fn () => $resource->create($user, $values, $via->parent, $via->relation));
@@ -225,7 +225,7 @@ final class Api
     public function update(Request $request, string $resource, string $id): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $input = self::input($request);
         self::expectSource($resource, Finds::class);
         self::expectSource($resource, Writes::class);
@@ -252,7 +252,7 @@ final class Api
     public function recordAction(Request $request, string $resource, string $id, string $action): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $action = $resource->action($action, [Action::RECORD], $user);
         $input = self::input($request);
         $effect = Backend::records()->transaction(function () use ($resource, $user, $id, $action, $input) {
@@ -289,7 +289,7 @@ final class Api
     public function destroy(Request $request, string $resource, string $id): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         self::expectSource($resource, Finds::class);
         self::expectSource($resource, Deletes::class);
         $record = self::findScoped($resource, $user, $id);
@@ -312,7 +312,7 @@ final class Api
     public function restore(Request $request, string $resource, string $id): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $resource->softDeletes() || throw new HttpError(404);
         $record = self::findScoped($resource, $user, $id);
         self::expect($resource, $record, trashed: true);
@@ -337,7 +337,7 @@ final class Api
     public function resourceAction(Request $request, string $resource, string $action): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $action = $resource->action($action, [Action::BULK, Action::STANDALONE], $user);
         $input = self::command($request, $action);
         if ($action->target === Action::STANDALONE) {
@@ -347,7 +347,7 @@ final class Api
         if ($all) {
             $query = self::query($input);
             // Built, not run: a bad filter or sort is a 422 here.
-            $matching = $resource->listed($user, $this->panel->within($resource, ListQuery::parse($query), $user));
+            $matching = $resource->listed($user, $this->kabinet->within($resource, ListQuery::parse($query), $user));
         } else {
             self::expectIds($input);
         }
@@ -380,7 +380,7 @@ final class Api
         $values = $action->accept(self::values($input), $user);
         $query = self::query($input);
         // A bad filter or sort is a 422 here, before anything runs.
-        $records = $resource->listed($user, $this->panel->within($resource, ListQuery::parse($query), $user));
+        $records = $resource->listed($user, $this->kabinet->within($resource, ListQuery::parse($query), $user));
 
         if ($action->isQueued()) {
             return self::queued(Backend::queue()->standalone($resource, $action, $user, $query, $values));
@@ -454,9 +454,9 @@ final class Api
      */
     private function linking(object $user, string $resource, string $id, string $relation, bool $lock = false): array
     {
-        [$parent, $link] = $this->panel->relationOf($resource, $relation, $user);
+        [$parent, $link] = $this->kabinet->relationOf($resource, $relation, $user);
         $link['links'] || throw new HttpError(404);
-        $related = $this->panel->get($link['resource'], $user);
+        $related = $this->kabinet->get($link['resource'], $user);
         $record = self::findScoped($parent, $user, $id, $lock);
         self::expect($parent, $record, trashed: false);
         self::authorize($parent, $user, 'update', $record);
@@ -478,7 +478,7 @@ final class Api
     public function options(Request $request, string $resource, string $field): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $form = $resource->form()->for($user);
         $table = $resource->table()->for($user);
         $text = fn (string $key) => is_string($value = $request->query[$key] ?? null) ? $value : null;
@@ -541,7 +541,7 @@ final class Api
     public function uploadNew(Request $request, string $resource, string $field): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
         $resource->creatable($user) || throw new HttpError(403);
 
@@ -552,7 +552,7 @@ final class Api
     public function upload(Request $request, string $resource, string $id, string $field): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $record = self::findScoped($resource, $user, $id);
         $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
         self::expect($resource, $record, trashed: false);
@@ -565,7 +565,7 @@ final class Api
     public function syncNew(Request $request, string $resource): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         self::expectSource($resource, Writes::class);
         $resource->allows($user, 'create') || throw new HttpError(403);
 
@@ -576,7 +576,7 @@ final class Api
     public function sync(Request $request, string $resource, string $id): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         self::expectSource($resource, Writes::class);
         $record = self::findScoped($resource, $user, $id);
         self::expect($resource, $record, trashed: false);
@@ -631,7 +631,7 @@ final class Api
     public function recordFile(Request $request, string $resource, string $id, string $field): Response
     {
         $user = $request->user;
-        $resource = $this->panel->get($resource, $user);
+        $resource = $this->kabinet->get($resource, $user);
         $record = self::findScoped($resource, $user, $id);
         $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
         $path = Backend::records()->stored($record)[$field->key] ?? throw new HttpError(404);

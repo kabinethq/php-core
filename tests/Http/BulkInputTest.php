@@ -5,7 +5,7 @@ namespace Kabinet\Tests\Http;
 use Kabinet\Http\Api;
 use Kabinet\Http\HttpError;
 use Kabinet\Http\Request;
-use Kabinet\Panel;
+use Kabinet\Kabinet;
 use Kabinet\Tests\Fixtures\Products;
 use Kabinet\Tests\TestCase;
 use Kabinet\Validation\ValidationError;
@@ -92,6 +92,6 @@ final class BulkInputTest extends TestCase
 
     private function bulk(Request $request): void
     {
-        (new Api((new Panel)->resource(Products::class)))->resourceAction($request, 'products', 'archive');
+        (new Api((new Kabinet)->resource(Products::class)))->resourceAction($request, 'products', 'archive');
     }
 }
