@@ -5,6 +5,7 @@ namespace Kabinet\Form;
 use Kabinet\Backend;
 use Kabinet\Http\Response;
 use Kabinet\Http\UploadedFile;
+use Kabinet\Ports\Files;
 
 /**
  * A FileUpload for an image: PNG, JPEG, GIF or WebP, told by its bytes, not by what the client says.
@@ -35,10 +36,10 @@ class ImageUpload extends FileUpload
         return $refusal;
     }
 
-    public function headers(string $path): array
+    public function headers(string $path, Files $files): array
     {
         return [
-            'Content-Type' => self::type(Backend::files()->head($path, 12)) ?? 'application/octet-stream',
+            'Content-Type' => self::type($files->head($path, 12)) ?? 'application/octet-stream',
             'Content-Disposition' => Response::disposition('inline', basename($path)),
         ];
     }

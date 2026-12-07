@@ -5,16 +5,20 @@ namespace Kabinet\Form;
 use Kabinet\Backend;
 use Kabinet\Http\Response;
 use Kabinet\Http\UploadedFile;
+use Kabinet\Ports\Files;
 use Kabinet\Validation\Rule;
 
 /**
  * A record's file. It is uploaded first, on its own (`Files::upload`), then a save names it as
- * `{ upload: "<id>" }`; `null` removes the file. The column keeps the file's path on the panel's
- * disk, the client sees only its name.
+ * `{ upload: "<id>" }`; `null` removes the file. The column keeps the file's path on the field's
+ * disk (`disk`, the panel's by default), the client sees only its name.
  */
 class FileUpload extends Field
 {
     public const INVALID = 'The upload is not valid.';
+
+    /** @var string|\Closure(object): ?string|null */
+    private string|\Closure|null $disk = null;
 
     /** The largest file a field takes unless it says otherwise (`maxSize`): 10 MB. */
     public const MAX_SIZE = 10 * 1024 * 1024;
@@ -38,6 +42,32 @@ class FileUpload extends Field
     public function validate(string $where): void
     {
         ($this->props['accept'] ?? []) !== [] || throw new \LogicException("{$where} field `{$this->key}`: no `accept()` file types.");
+    }
+
+    /**
+     * The disk its files are kept on, by the backend's name for it (Laravel: a `filesystems` disk). A closure
+     * picks one per record, such as a tenant's; it must pick the same one for a record every time, since the
+     * column keeps only the path. Null, the default: the panel's disk.
+     *
+     * @param  string|\Closure(object $record): ?string|null  $disk
+     */
+    public function disk(string|\Closure|null $disk): static
+    {
+        $this->disk = $disk;
+
+        return $this;
+    }
+
+    /** The disk of `record`'s file in this field; null: the panel's. */
+    public function diskOf(object $record): ?string
+    {
+        return $this->disk instanceof \Closure ? ($this->disk)($record) : $this->disk;
+    }
+
+    /** The files of `record`'s disk for this field. */
+    public function files(object $record): Files
+    {
+        return Backend::files()->on($this->diskOf($record));
     }
 
     /** The largest file it takes, in bytes; 10 MB by default. */
@@ -69,7 +99,7 @@ class FileUpload extends Field
      * The headers a stored file is served with: by its extension, as an attachment. Never sniffed,
      * so a text file can't turn into a page.
      */
-    public function headers(string $path): array
+    public function headers(string $path, Files $files): array
     {
         $type = match (strtolower(pathinfo($path, PATHINFO_EXTENSION))) {
             'txt' => 'text/plain',
@@ -101,10 +131,11 @@ class FileUpload extends Field
      */
     public function store(?array $value, object $record): ?string
     {
-        $path = $value === null ? null : Backend::files()->take($value['upload']);
+        $files = $this->files($record);
+        $path = $value === null ? null : $files->take($value['upload']);
         $old = Backend::records()->stored($record)[$this->key] ?? null;
         if ($old !== null && $old !== $path) {
-            Backend::records()->afterCommit(fn () => Backend::files()->delete([$old]));
+            Backend::records()->afterCommit(fn () => $files->delete([$old]));
         }
 
         return $path;

@@ -5,6 +5,7 @@ namespace Kabinet\Form;
 use Kabinet\Backend;
 use Kabinet\Dependencies;
 use Kabinet\Key;
+use Kabinet\Ports\Files;
 use Kabinet\Validation\Rule;
 use Kabinet\Validation\ValidationError;
 use Kabinet\Validation\Validator;
@@ -94,13 +95,18 @@ final class Form
         return null;
     }
 
-    /** @return list<string> the paths of `record`'s files, on the panel's disk */
+    /** @return list<array{Files, string}> `record`'s files: each one's disk and path there */
     public function files(object $record): array
     {
-        $files = array_filter($this->fields, fn (Field $field) => $field instanceof FileUpload);
         $stored = Backend::records()->stored($record);
+        $files = [];
+        foreach ($this->fields as $field) {
+            if ($field instanceof FileUpload && ($stored[$field->key] ?? null) !== null) {
+                $files[] = [$field->files($record), $stored[$field->key]];
+            }
+        }
 
-        return array_values(array_filter(array_map(fn (Field $field) => $stored[$field->key] ?? null, $files)));
+        return $files;
     }
 
     /**

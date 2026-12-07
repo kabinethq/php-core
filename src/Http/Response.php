@@ -2,7 +2,7 @@
 
 namespace Kabinet\Http;
 
-/** What a handler answers: JSON, nothing, or a file of the panel's disk. The adapter writes it out. */
+/** What a handler answers: JSON, nothing, or a file of a disk. The adapter writes it out. */
 final readonly class Response
 {
     private function __construct(
@@ -13,6 +13,8 @@ final readonly class Response
         public ?string $file = null,
         /** The file as an attachment named as the file, its type told by its extension. */
         public bool $download = false,
+        /** The disk `file` is on; null: the panel's. */
+        public ?string $disk = null,
     ) {}
 
     public static function json(mixed $data, int $status = 200, array $headers = []): self
@@ -25,10 +27,10 @@ final readonly class Response
         return new self(204);
     }
 
-    /** The file at `path`, with exactly these headers (its type and disposition among them). */
-    public static function file(string $path, array $headers): self
+    /** The file at `path` on `disk` (null: the panel's), with exactly these headers (its type and disposition among them). */
+    public static function file(string $path, array $headers, ?string $disk = null): self
     {
-        return new self(200, headers: $headers, file: $path);
+        return new self(200, headers: $headers, file: $path, disk: $disk);
     }
 
     public static function download(string $path): self

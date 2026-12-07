@@ -4,16 +4,22 @@ namespace Kabinet\Ports;
 
 use Kabinet\Http\UploadedFile;
 
-/** The panel's disk: record files, uploads waiting for a save, downloads, files actions write. Paths are the disk's. */
+/**
+ * The panel's disk: record files, uploads waiting for a save, downloads, files actions write. Paths are the disk's.
+ * A file field may keep its files on another disk (`on`); uploads always wait on the panel's.
+ */
 interface Files
 {
+    /** The files of disk `disk` (null: the panel's), with the same uploads. */
+    public function on(?string $disk): self;
+
     /** Keeps `file` as `name` for `field` of `record` (a new one too) and `user`, until a save takes it. Returns its id. */
     public function upload(UploadedFile $file, string $name, object $user, object $record, string $field): string;
 
     /** Whether `id` is an untaken upload of `user` for `field` of `record`; locked until the transaction ends. */
     public function available(string $id, object $user, object $record, string $field): bool;
 
-    /** Takes an upload `available` vouched for and returns its file's path, now the caller's to keep. */
+    /** Takes an upload `available` vouched for, onto this disk, and returns its file's path there, now the caller's to keep. */
     public function take(string $id): string;
 
     /** Deletes the uploads no save took before `before`, files and all; returns how many. */

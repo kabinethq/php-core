@@ -531,9 +531,11 @@ final class Api
         $record = self::findScoped($resource, $user, $id);
         $field = $resource->form()->for($user)->file($field) ?? throw new HttpError(404);
         $path = Backend::records()->stored($record)[$field->key] ?? throw new HttpError(404);
-        Backend::files()->exists($path) || throw new HttpError(404);
+        $files = $field->files($record);
+        $files->exists($path) || throw new HttpError(404);
+        $headers = [...$field->headers($path, $files), 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private'];
 
-        return Response::file($path, [...$field->headers($path), 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private']);
+        return Response::file($path, $headers, $field->diskOf($record));
     }
 
     /** A file an action made (`Effect::download`): only for the user who ran it, anyone else's is "not found". */

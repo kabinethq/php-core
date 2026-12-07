@@ -162,7 +162,11 @@ abstract class Resource
         }
         Backend::records()->onPurge(static::MODEL, function (object $record) {
             $files = $this->form()->files($record);
-            $files === [] || Backend::records()->afterCommit(fn () => Backend::files()->delete($files));
+            $files === [] || Backend::records()->afterCommit(function () use ($files) {
+                foreach ($files as [$disk, $path]) {
+                    $disk->delete([$path]);
+                }
+            });
         });
     }
 

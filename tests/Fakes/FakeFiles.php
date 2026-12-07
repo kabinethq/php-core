@@ -16,6 +16,17 @@ final class FakeFiles implements Files
     /** @var array<string, string> contents by path, as `put` left them */
     public array $written = [];
 
+    /** The disk this one stands for; null: the panel's. */
+    public ?string $disk = null;
+
+    public function on(?string $disk): self
+    {
+        $on = clone $this;
+        $on->disk = $disk;
+
+        return $on;
+    }
+
     public function available(string $id, object $user, object $record, string $field): bool
     {
         return in_array($id, $this->uploads, true);
