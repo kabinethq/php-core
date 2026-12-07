@@ -29,6 +29,9 @@ final class Backend
     /** @var array{default: string, switcher?: true, name?: string, picker?: true} the bootstrap's `theme` (`theme`) */
     private static array $theme = ['default' => 'system'];
 
+    /** The bootstrap's `timezone` (`timezone`): moments shown in it, unless a field names its own. */
+    private static ?string $timezone = null;
+
     /** The app's secret (`sign`): what makes a `signature` unguessable. */
     private static string $key = '';
 
@@ -100,6 +103,20 @@ final class Backend
     public static function themeSettings(): array
     {
         return self::$theme;
+    }
+
+    /**
+     * The zone the panel shows and takes moments in, for every user (`Europe/Kyiv`); a field's own
+     * `timezone()` wins. `null`, the default: each user's own zone.
+     */
+    public static function timezone(?string $zone): void
+    {
+        self::$timezone = $zone === null ? null : Dates::zone($zone);
+    }
+
+    public static function timezoneSetting(): ?string
+    {
+        return self::$timezone;
     }
 
     /** The app's secret key (Laravel's `APP_KEY`, Symfony's `kernel.secret`), which `signature` keys its hashes with. */

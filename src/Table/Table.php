@@ -299,7 +299,7 @@ final class Table
             } elseif ($relationship) {
                 $row[$column->key] = $relationship->title($record);
             } elseif (array_key_exists($column->key, $attributes)) {
-                $row[$column->key] = $attributes[$column->key];
+                $row[$column->key] = $column->present($attributes[$column->key]);
             } else {
                 continue;
             }
@@ -355,7 +355,7 @@ final class Table
             return $relationship->title($record);
         }
 
-        return $attributes[$key] ?? null;
+        return $column->present($attributes[$key] ?? null);
     }
 
     /** The relationship filter `key`, whose options the client may fetch. */

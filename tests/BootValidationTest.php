@@ -245,7 +245,7 @@ final class BootValidationTest extends TestCase
     public function test_a_repeater_row_field_is_a_simple_input(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('row field `doc` must be a TextInput, MarkdownEditor, NumberInput, Select or Toggle');
+        $this->expectExceptionMessage('row field `doc` must be a TextInput, MarkdownEditor, NumberInput, DatePicker, DateTimePicker, Select or Toggle');
 
         Form::make([Repeater::make('items')->fields([FileUpload::make('doc')->accept(['.pdf'])])])->validateDependencies('Form');
     }

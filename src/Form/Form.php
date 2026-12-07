@@ -416,7 +416,8 @@ final class Form
     /**
      * Valid `values` as the columns store them: a file field's upload becomes its path (`FileUpload::store`),
      * a repeater's rows keep their declared keys only (`Repeater::store`), a checkbox list's ticks go in
-     * the options' order (`CheckboxList::store`), and a null or blank password isn't written at all.
+     * the options' order (`CheckboxList::store`), a moment goes in the app's time zone
+     * (`DateTimePicker::store`), and a null or blank password isn't written at all.
      */
     private function stored(array $values, ?object $record): array
     {
@@ -428,6 +429,10 @@ final class Form
                 $values[$field->key] = $field->store($values[$field->key], $record ?? throw new LogicException("Field `{$field->key}`: a file field needs a model resource."));
             }
             if ($field instanceof Repeater || $field instanceof CheckboxList) {
+                $values[$field->key] = $field->store($values[$field->key]);
+            }
+            // A custom source gets the protocol's moment: only a model's column is in the app's zone.
+            if ($field instanceof DateTimePicker && $record !== null) {
                 $values[$field->key] = $field->store($values[$field->key]);
             }
             // The form never shows the stored one, so an untouched password field comes back empty.

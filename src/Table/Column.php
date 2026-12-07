@@ -141,6 +141,12 @@ abstract class Column
         return [];
     }
 
+    /** The column's value as the client gets it. */
+    public function present(mixed $value): mixed
+    {
+        return $value;
+    }
+
     public function schema(): array
     {
         return $this->componentSchema($this->props);

@@ -18,7 +18,7 @@ class Repeater extends Field
     private array $fields = [];
 
     /**
-     * A row's fields: TextInput, MarkdownEditor, NumberInput, Select or Toggle, with no behaviour of
+     * A row's fields: TextInput, MarkdownEditor, NumberInput, DatePicker, DateTimePicker, Select or Toggle, with no behaviour of
      * their own (visibility, sync, dependencies, a default): a row is checked as a whole create.
      *
      * @param  list<Field>  $fields
@@ -49,8 +49,9 @@ class Repeater extends Field
         $fail = fn (string $why) => throw new LogicException("{$where} field `{$this->key}`: {$why}.");
         $this->fields === [] && $fail('a repeater needs `fields`');
         foreach ($this->fields as $field) {
-            $field instanceof TextInput || $field instanceof NumberInput || $field instanceof Select || $field instanceof Toggle
-                || $fail("row field `{$field->key}` must be a TextInput, MarkdownEditor, NumberInput, Select or Toggle");
+            $field instanceof TextInput || $field instanceof NumberInput || $field instanceof DatePicker
+                || $field instanceof DateTimePicker || $field instanceof Select || $field instanceof Toggle
+                || $fail("row field `{$field->key}` must be a TextInput, MarkdownEditor, NumberInput, DatePicker, DateTimePicker, Select or Toggle");
             $field->isPlain() || $fail("row field `{$field->key}` can't be visible, readonly, unique, synced, have a default, depends_on or visible_when");
             $field->validate($where);
         }

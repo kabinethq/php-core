@@ -11,15 +11,17 @@ use LogicException;
  */
 class TableEntry extends Entry
 {
-    /** @var list<TextEntry|NumberEntry|BadgeEntry|BooleanEntry> */
+    /** @var list<TextEntry|NumberEntry|DateEntry|BadgeEntry|BooleanEntry> */
     private array $entries = [];
 
-    /** @param  list<TextEntry|NumberEntry|BadgeEntry|BooleanEntry>  $entries  a row's plain values, by key */
+    /** @param  list<TextEntry|NumberEntry|DateEntry|BadgeEntry|BooleanEntry>  $entries  a row's plain values, by key */
     public function entries(array $entries): static
     {
         foreach ($entries as $entry) {
-            if (! $entry instanceof TextEntry && ! $entry instanceof NumberEntry && ! $entry instanceof BadgeEntry && ! $entry instanceof BooleanEntry) {
-                throw new LogicException("Entry `{$this->key}`: a row shows text, number, badge and boolean entries only.");
+            $plain = $entry instanceof TextEntry || $entry instanceof NumberEntry || $entry instanceof DateEntry
+                || $entry instanceof BadgeEntry || $entry instanceof BooleanEntry;
+            if (! $plain) {
+                throw new LogicException("Entry `{$this->key}`: a row shows text, number, date, badge and boolean entries only.");
             }
         }
         $this->entries = $entries;
