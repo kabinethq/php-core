@@ -6,6 +6,7 @@ use Kabinet\Menu;
 use Kabinet\Panel;
 use Kabinet\Tests\Fixtures\Customers;
 use Kabinet\Tests\Fixtures\Dashboard;
+use Kabinet\Tests\Fixtures\Invoices;
 use Kabinet\Tests\Fixtures\Orders;
 use Kabinet\Tests\Fixtures\Reports;
 use Kabinet\Tests\Fixtures\Secrets;
@@ -201,5 +202,12 @@ final class MenuTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_label_and_group_may_come_from_methods_instead_of_constants(): void
+    {
+        $panel = (new Panel)->resource(Invoices::class);
+
+        $this->assertSame([['label' => 'Продажі', 'items' => [['label' => 'Рахунки', 'resource' => 'invoices']]]], $panel->menuFor($this->admin));
     }
 }

@@ -85,3 +85,19 @@ final class Reports extends Page
         return $user->admin;
     }
 }
+
+/** Label and group from methods, as an app reading them from translations does. */
+final class Invoices extends MenuResource
+{
+    public const NAME = 'invoices';
+
+    public static function label(): string
+    {
+        return 'Рахунки';
+    }
+
+    public static function group(): array
+    {
+        return ['Продажі'];
+    }
+}

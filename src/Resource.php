@@ -50,6 +50,24 @@ abstract class Resource
     /** Its place in the menu among its siblings: lower first, equal ones in registration order. */
     public const SORT = 0;
 
+    /** The menu's label: `LABEL` unless overridden, as to translate it (a constant can't call `trans()`). */
+    public static function label(): string
+    {
+        return static::LABEL;
+    }
+
+    /** @return list<string> the menu groups: `GROUP` unless overridden, as `label()` */
+    public static function group(): array
+    {
+        return static::GROUP;
+    }
+
+    /** The screen's heading: `TITLE` unless overridden, as `label()` */
+    public static function heading(): ?string
+    {
+        return static::TITLE;
+    }
+
     /**
      * The list columns a global search hit shows as its `title` and `subtitle`. Without a title, or with
      * one the user may not see, the resource stays out of global search; a hidden or null subtitle is left out.
@@ -511,7 +529,7 @@ abstract class Resource
 
         return [
             ...$this->actions(),
-            ...($deletes === null ? [] : Action::deleting(strtolower(static::LABEL), $this->softDeletes(), $deletes)),
+            ...($deletes === null ? [] : Action::deleting(strtolower(static::label()), $this->softDeletes(), $deletes)),
         ];
     }
 

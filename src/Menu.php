@@ -42,7 +42,7 @@ final class Menu
      */
     public static function resource(string $resource): self
     {
-        return (new self('resource', $resource::LABEL, $resource::NAME))->icon($resource::ICON)->sort($resource::SORT);
+        return (new self('resource', $resource::label(), $resource::NAME))->icon($resource::ICON)->sort($resource::SORT);
     }
 
     /**
@@ -52,7 +52,7 @@ final class Menu
      */
     public static function page(string $page): self
     {
-        return (new self('page', $page::LABEL, $page::NAME))->icon($page::ICON)->sort($page::SORT);
+        return (new self('page', $page::label(), $page::NAME))->icon($page::ICON)->sort($page::SORT);
     }
 
     /**

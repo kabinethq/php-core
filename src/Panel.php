@@ -242,10 +242,10 @@ final class Panel
             ($this->menu)($root, $user);
         } else {
             foreach ($this->pages as $page) {
-                $root->in(...$page::GROUP)->add(Menu::page($page::class));
+                $root->in(...$page::group())->add(Menu::page($page::class));
             }
             foreach ($this->resources as $resource) {
-                $root->in(...$resource::GROUP)->add(Menu::resource($resource::class));
+                $root->in(...$resource::group())->add(Menu::resource($resource::class));
             }
         }
         foreach ($this->menuExtensions as $extend) {
@@ -315,7 +315,7 @@ final class Panel
     /** @return list<array{name: string, label: string, group?: list<string>, icon?: string}> the menu: only resources `user` may open */
     public function links(object $user): array
     {
-        return array_map(fn (Resource $resource) => self::menuItem($resource::NAME, $resource::LABEL, $resource::GROUP, $resource::ICON), $this->viewable($user));
+        return array_map(fn (Resource $resource) => self::menuItem($resource::NAME, $resource::label(), $resource::group(), $resource::ICON), $this->viewable($user));
     }
 
     /** @return list<\Kabinet\Resource> the resources `user` may open, in menu order */
@@ -336,7 +336,7 @@ final class Panel
         foreach ($this->viewable($user) as $resource) {
             $records = $resource->search($user, $term);
             if ($records !== []) {
-                $groups[] = ['resource' => $resource::NAME, 'label' => $resource::LABEL, 'records' => $records];
+                $groups[] = ['resource' => $resource::NAME, 'label' => $resource::label(), 'records' => $records];
             }
         }
 
@@ -376,7 +376,7 @@ final class Panel
     {
         $allowed = array_filter($this->pages, fn (Page $page) => $this->opens($page, $user));
 
-        return array_values(array_map(fn (Page $page) => self::menuItem($page::NAME, $page::LABEL, $page::GROUP, $page::ICON), $allowed));
+        return array_values(array_map(fn (Page $page) => self::menuItem($page::NAME, $page::label(), $page::group(), $page::ICON), $allowed));
     }
 
     /** A menu entry: `group` and `icon` only when it has them. */

@@ -21,6 +21,24 @@ abstract class Page
     /** Its place in the menu among its siblings: lower first, equal ones in registration order. */
     public const SORT = 0;
 
+    /** The menu's label: `LABEL` unless overridden, as to translate it (a constant can't call `trans()`). */
+    public static function label(): string
+    {
+        return static::LABEL;
+    }
+
+    /** @return list<string> the menu groups: `GROUP` unless overridden, as `label()` */
+    public static function group(): array
+    {
+        return static::GROUP;
+    }
+
+    /** The screen's heading: `TITLE` unless overridden, as `label()` */
+    public static function heading(): ?string
+    {
+        return static::TITLE;
+    }
+
     /** @return list<array> blocks from `Block` */
     abstract public function layout(): array;
 

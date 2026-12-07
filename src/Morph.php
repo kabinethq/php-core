@@ -28,7 +28,7 @@ final class Morph
             $this->types[$resource::NAME] = [
                 'relationship' => Relationship::to($resource, $title),
                 'morph' => Backend::relations()->morphType($resource::MODEL),
-                'label' => $resource::LABEL,
+                'label' => $resource::label(),
             ];
         }
     }

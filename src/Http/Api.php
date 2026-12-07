@@ -89,8 +89,8 @@ final class Api
         return self::perProtocol([
             'version' => 1,
             'resource' => $resource::NAME,
-            'label' => $resource::LABEL,
-            ...($resource::TITLE === null ? [] : ['title' => $resource::TITLE]),
+            'label' => $resource::label(),
+            ...($resource::heading() === null ? [] : ['title' => $resource::heading()]),
             // What the user may do to the resource as a whole; `_can` on each record says the rest.
             'can' => ['create' => $resource->creatable($user)],
             'form' => $resource->form()->for($user)->schema($resource::NAME),
@@ -115,8 +115,8 @@ final class Api
         return self::perProtocol([
             'version' => 1,
             'page' => $page::NAME,
-            'label' => $page::LABEL,
-            ...($page::TITLE === null ? [] : ['title' => $page::TITLE]),
+            'label' => $page::label(),
+            ...($page::heading() === null ? [] : ['title' => $page::heading()]),
             'layout' => $this->panel->layout($page->layout(), $user),
         ]);
     }
