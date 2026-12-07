@@ -49,6 +49,9 @@ final class Api
      */
     public const BULK_LIMIT = 1000;
 
+    // ponytail: a search returns the first 50 matches, as a relationship field's does; page them if a picker needs more.
+    private const OPTIONS = 50;
+
     public function __construct(private readonly Panel $panel) {}
 
     public function bootstrap(Request $request): Response
@@ -99,7 +102,7 @@ final class Api
             ...($infolist === null ? [] : ['infolist' => $infolist->schema()]),
             'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
             'form_mode' => $resource::FORM_MODE,
-            'pages' => array_map(fn (array $blocks) => $this->panel->layout($blocks, $user), $resource->pages()),
+            'pages' => array_map(fn (array $blocks) => $this->panel->layout($blocks, $user, $resource), $resource->pages()),
             ...$this->panel->schemaExtras($resource, $user),
         ]);
     }
@@ -132,8 +135,8 @@ final class Api
     {
         $user = $request->user;
         [$resource, $metric] = $this->panel->metric($metric, $user);
-        $list = ListQuery::of($request->query);
-        $list = new ListQuery(search: $list->search, filter: $list->filter);
+        $list = $this->panel->within($resource, ListQuery::of($request->query), $user);
+        $list = new ListQuery(search: $list->search, filter: $list->filter, via: $list->via, parent: $list->parent, relation: $list->relation);
         $range = $request->query['range'] ?? null;
         if (! $resource->hasModel()) {
             return Response::json($metric->dataFor($resource->table()->for($user)->resolve($list, $user), $user, $range));
@@ -148,7 +151,7 @@ final class Api
         $user = $request->user;
         $resource = $this->panel->get($resource, $user);
         $table = $resource->table()->for($user);
-        $list = ListQuery::of($request->query);
+        $list = $this->panel->within($resource, ListQuery::of($request->query), $user);
         $page = $resource->list($user, $list);
         $rows = $resource->rows($table, $page->records, $user);
         $keyed = $resource->source() instanceof Finds;
@@ -207,8 +210,14 @@ final class Api
 
         self::expectSource($resource, Writes::class);
         $resource->allows($user, 'create') || throw new HttpError(403);
+        // `via`: made in a relation manager, it is the page record's (the record is read, not changed).
+        $via = $this->panel->within($resource, ListQuery::of($request->query), $user);
+        if ($via->parent !== null && $this->panel->relationOf($via->via['resource'], $via->relation, $user)[1]['links']) {
+            // Linking the new record changes the page record too.
+            self::authorize($this->panel->get($via->via['resource'], $user), $user, 'update', $via->parent);
+        }
         // One transaction: the uploads a create takes are given back if it fails.
-        $record = Backend::records()->transaction(fn () => $resource->create($user, $values));
+        $record = Backend::records()->transaction(fn () => $resource->create($user, $values, $via->parent, $via->relation));
 
         return Response::json(self::read($resource, $user, $record), 201);
     }
@@ -338,7 +347,7 @@ final class Api
         if ($all) {
             $query = self::query($input);
             // Built, not run: a bad filter or sort is a 422 here.
-            $matching = $resource->listed($user, ListQuery::parse($query));
+            $matching = $resource->listed($user, $this->panel->within($resource, ListQuery::parse($query), $user));
         } else {
             self::expectIds($input);
         }
@@ -371,7 +380,7 @@ final class Api
         $values = $action->accept(self::values($input), $user);
         $query = self::query($input);
         // A bad filter or sort is a 422 here, before anything runs.
-        $records = $resource->listed($user, ListQuery::parse($query));
+        $records = $resource->listed($user, $this->panel->within($resource, ListQuery::parse($query), $user));
 
         if ($action->isQueued()) {
             return self::queued(Backend::queue()->standalone($resource, $action, $user, $query, $values));
@@ -380,6 +389,76 @@ final class Api
 
         // An object even without an effect: the protocol's answer is `{ effect? }`.
         return Response::json($effect === null ? new stdClass : ['effect' => $effect]);
+    }
+
+    /**
+     * `GET …/records/{id}/relations/{relation}/options`: the records `user` may link to the record in a
+     * many-to-many `relation` — the related resource's list search, first 50, or one `value`'s label.
+     */
+    public function relationOptions(Request $request, string $resource, string $id, string $relation): Response
+    {
+        $user = $request->user;
+        [, $related] = $this->linking($user, $resource, $id, $relation);
+        $text = fn (string $key) => is_string($value = $request->query[$key] ?? null) ? $value : null;
+        $records = $text('value') !== null
+            ? array_filter([$related->find($user, $text('value'))])
+            : $related->list($user, new ListQuery(perPage: self::OPTIONS, search: $related->table()->for($user)->isSearchable() ? $text('search') : null))->records;
+
+        return Response::json(['data' => array_values(array_map(
+            fn (object $record) => ['value' => $related->key($record), 'label' => $related->title($user, $record) ?? $related->key($record)],
+            [...$records],
+        ))]);
+    }
+
+    /** `POST …/relations/{relation}/attach`: links `ids` to the record; one already linked stays so. */
+    public function attach(Request $request, string $resource, string $id, string $relation): Response
+    {
+        return $this->link($request, $resource, $id, $relation, attach: true);
+    }
+
+    /** `POST …/relations/{relation}/detach`: unlinks `ids` from the record; the records themselves stay. */
+    public function detach(Request $request, string $resource, string $id, string $relation): Response
+    {
+        return $this->link($request, $resource, $id, $relation, attach: false);
+    }
+
+    private function link(Request $request, string $resource, string $id, string $relation, bool $attach): Response
+    {
+        $user = $request->user;
+        $input = self::input($request);
+        self::expectIds($input);
+        Backend::records()->transaction(function () use ($user, $resource, $id, $relation, $attach, $input) {
+            [$record, $related] = $this->linking($user, $resource, $id, $relation, lock: true);
+            $records = [];
+            $errors = [];
+            foreach ($input['ids'] as $index => $key) {
+                // A record the user may not see is one they can't name.
+                $found = $related->find($user, $key);
+                $found === null ? $errors["ids.{$index}"] = ['The selected record is invalid.'] : $records[] = $found;
+            }
+            $errors === [] || throw new ValidationError($errors);
+            $attach ? Backend::relations()->attach($record, $relation, $records) : Backend::relations()->detach($record, $relation, $records);
+        });
+
+        return Response::empty();
+    }
+
+    /**
+     * The record `id` of `resource`, whose pages list its many-to-many `relation`, and the resource listing
+     * that relation: linking changes the record, so `user` must be allowed to update it.
+     *
+     * @return array{object, Resource}
+     */
+    private function linking(object $user, string $resource, string $id, string $relation, bool $lock = false): array
+    {
+        [$parent, $link] = $this->panel->relationOf($resource, $relation, $user);
+        $link['links'] || throw new HttpError(404);
+        $related = $this->panel->get($link['resource'], $user);
+        $record = self::findScoped($parent, $user, $id, $lock);
+        self::expect($parent, $record, trashed: false);
+        self::authorize($parent, $user, 'update', $record);
+
+        return [$record, $related];
     }
 
     /** The 202 of a queued action: the run the client polls (the adapter serves `…/runs/{run}`). */

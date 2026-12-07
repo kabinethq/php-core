@@ -247,7 +247,12 @@ abstract class Resource
      */
     public function listed(object $user, ListQuery $list): object
     {
-        return $this->table()->for($user)->apply($this->scope($user, $this->query()), $list, $user);
+        $query = $this->scope($user, $this->query());
+        if ($list->parent !== null) {
+            $query = Backend::relations()->within($query, $list->parent, $list->relation);
+        }
+
+        return $this->table()->for($user)->apply($query, $list, $user);
     }
 
     /**
@@ -356,11 +361,18 @@ abstract class Resource
      * Creates a record from `user`'s `input`, through their form (`Form::create`), and tells the
      * listeners (`RecordChanged`). Call it inside a transaction, as every write below.
      */
-    public function create(object $user, array $input): object
+    public function create(object $user, array $input, ?object $parent = null, ?string $relation = null): object
     {
         $source = $this->writer();
         $values = $this->form()->for($user)->toCreate($input, $this->hasModel() ? $this->newRecord($user) : null, $user);
+        if ($parent !== null) {
+            // The relation's own attributes win over the form's: a new order of this customer is this customer's.
+            $values = [...$values, ...Backend::relations()->joining($parent, $relation)];
+        }
         $record = $source->create($values, $user);
+        if ($parent !== null && Backend::relations()->many($parent::class, $relation)['links']) {
+            Backend::relations()->attach($parent, $relation, [$record]);
+        }
         $this->changed($user, $record, Change::Created, null, $this->snapshot($record));
 
         return $record;

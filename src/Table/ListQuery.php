@@ -3,7 +3,9 @@
 namespace Kabinet\Table;
 
 /**
- * The list query from the client: `?page=2&per_page=10&sort=-price&search=desk&filter[active]=true`.
+ * The list query from the client: `?page=2&per_page=10&sort=-price&search=desk&filter[active]=true`, and for
+ * a relation manager `via[resource]=customers&via[record]=7&via[relation]=orders`: the record whose related
+ * records it lists. The panel resolves `via` (`Panel::within`) into `parent` and `relation`.
  *
  * Lenient: a bad `page` or `per_page` falls back to its default, as a stale bookmark should, and a
  * `sort`, `search` or `filter` of the wrong shape counts as absent. Their values are checked
@@ -27,7 +29,18 @@ final readonly class ListQuery
         public array $searchable = [],
         /** @var array<string, list<Summary>> the summaries the table shows, by column key */
         public array $summaries = [],
+        /** @var array{resource?: string, record?: string, relation?: string} as the client sent it */
+        public array $via = [],
+        /** The record whose `relation` the list is narrowed to, once the panel resolved `via`. */
+        public ?object $parent = null,
+        public ?string $relation = null,
     ) {}
+
+    /** The same query, narrowed to `parent`'s related records in `relation`. */
+    public function within(object $parent, string $relation): self
+    {
+        return new self($this->page, $this->perPage, $this->sort, $this->search, $this->filter, $this->searchable, $this->summaries, $this->via, $parent, $relation);
+    }
 
     /** The column `sort` orders by, without its direction. */
     public function sortKey(): ?string
@@ -67,7 +80,16 @@ final readonly class ListQuery
             search: self::text($parameters['search'] ?? null),
             // `filter[]=x` is a list, not a map of filters.
             filter: is_array($filter) && ! array_is_list($filter) ? $filter : [],
+            via: self::via($parameters['via'] ?? null),
         );
+    }
+
+    /** `via` of three strings, or none: a part missing or of another shape is no `via` at all. */
+    private static function via(mixed $via): array
+    {
+        $parts = is_array($via) ? array_intersect_key($via, ['resource' => 1, 'record' => 1, 'relation' => 1]) : [];
+
+        return count(array_filter($parts, is_string(...))) === 3 ? $parts : [];
     }
 
     private static function integer(mixed $value, int $max): ?int

@@ -123,7 +123,8 @@ final class Table
     {
         $perPage = $this->pageSize($list);
 
-        return new ListQuery($perPage === null ? 1 : $list->page, $perPage, $list->sort, $list->search, $list->filter);
+        return new ListQuery($perPage === null ? 1 : $list->page, $perPage, $list->sort, $list->search, $list->filter,
+            via: $list->via, parent: $list->parent, relation: $list->relation);
     }
 
     /** `resource` locates the options endpoint of relationship filters. */

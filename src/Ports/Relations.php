@@ -4,9 +4,42 @@ namespace Kabinet\Ports;
 
 use Closure;
 
-/** A model's belongs-to relationships, named as the model names them (`category`). */
+/**
+ * A model's relationships, named as the model names them: belongs-to (`category`), for selects, columns and
+ * filters; and to-many (`orders`, `tags`), for relation managers.
+ */
 interface Relations
 {
+    /**
+     * What to-many relation `relation` of `model` is, from the model's own metadata, or null when it is none:
+     * the related model; whether it links existing records (many-to-many) or owns them (has-many, morph-many);
+     * and for has-many, the related model's attribute holding the owner's key.
+     *
+     * @return array{model: class-string, links: bool, foreign_key: ?string}|null
+     */
+    public function many(string $model, string $relation): ?array;
+
+    /** Narrows `query` (of the related model) to `parent`'s related records. */
+    public function within(object $query, object $parent, string $relation): object;
+
+    /**
+     * The attributes a new record related to `parent` gets: the owner's key, and a morph's type too.
+     * None for many-to-many: those are attached once saved.
+     *
+     * @return array<string, mixed>
+     */
+    public function joining(object $parent, string $relation): array;
+
+    /**
+     * Links `records` to `parent` in a many-to-many relation; one already linked stays as it is.
+     *
+     * @param  list<object>  $records
+     */
+    public function attach(object $parent, string $relation, array $records): void;
+
+    /** @param  list<object>  $records */
+    public function detach(object $parent, string $relation, array $records): void;
+
     /** Every record of the model `relation` of `model` points at. */
     public function query(string $model, string $relation): object;
 

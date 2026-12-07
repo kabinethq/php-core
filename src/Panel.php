@@ -7,6 +7,7 @@ use Kabinet\Http\HttpError;
 use Kabinet\Http\Request;
 use Kabinet\Http\Response;
 use Kabinet\Metric\Metric;
+use Kabinet\Table\ListQuery;
 use LogicException;
 
 /** A registry of resources and pages, which the adapter serves over the panel's JSON API (`Http\Api`). */
@@ -20,6 +21,12 @@ final class Panel
 
     /** @var array<string, array{\Kabinet\Resource, Metric}> every resource's metrics by name, with their resource */
     private array $metrics = [];
+
+    /**
+     * @var array<string, array<string, array{resource: string, links: bool, foreign_key: ?string}>> the to-many
+     * relations the resources' view and edit pages list (`Block::relation`), by resource and relation name
+     */
+    private array $relations = [];
 
     /** @var array<string, Closure(Request, string, string): Response> what plugins serve under a record (`recordRoute`), by name */
     private array $recordRoutes = [];
@@ -410,11 +417,11 @@ final class Panel
             foreach ($resource->pages() as $screen => $blocks) {
                 $allowed = match ($screen) {
                     'create' => ['form'],
-                    'view' => ['infolist', 'actions', 'record_filter'],
-                    'edit' => ['form', 'actions', 'record_filter'],
+                    'view' => ['infolist', 'actions', 'record_filter', 'relation'],
+                    'edit' => ['form', 'actions', 'record_filter', 'relation'],
                     default => [],
                 };
-                $this->validateTree($blocks, "Resource `{$name}` page `{$screen}`", $allowed);
+                $this->validateTree($blocks, "Resource `{$name}` page `{$screen}`", $allowed, $resource);
             }
         }
 
@@ -437,8 +444,11 @@ final class Panel
         }
     }
 
-    /** @param  list<string>  $allowed  what only some trees may hold: `form`, `infolist`, `actions`, `record_filter` */
-    private function validateTree(array $blocks, string $where, array $allowed): void
+    /**
+     * @param  list<string>  $allowed  what only some trees may hold: `form`, `infolist`, `actions`, `record_filter`, `relation`
+     * @param  Resource|null  $owner  the resource whose page it is
+     */
+    private function validateTree(array $blocks, string $where, array $allowed, ?Resource $owner = null): void
     {
         $this->validateGrids($blocks, $where);
         $leaves = self::leaves($blocks);
@@ -447,7 +457,59 @@ final class Panel
         $byId = array_column(array_filter($tables, fn (array $table) => isset($table['id'])), null, 'id');
         foreach ($leaves as $block) {
             $this->validateLeaf($block, $where, $allowed, $byId);
+            if (isset($block['relation'])) {
+                $this->validateRelation($block, $where, $allowed, $owner);
+            }
         }
+    }
+
+    /**
+     * A relation manager lists a to-many relation of the page's record, of the model the table's resource
+     * lists. What it is (has-many, many-to-many) and its foreign key come from the model; one relation
+     * is listed by one resource, which is what `via` names.
+     */
+    private function validateRelation(array $block, string $where, array $allowed, ?Resource $owner): void
+    {
+        $fail = fn (string $why) => self::fail($where, $why, $block);
+        in_array('relation', $allowed, true) && $owner !== null || $fail('`relation` belongs only on a resource\'s view and edit pages');
+        (isset($block['master']) || isset($block['record_filter'])) && $fail('a table takes its parent from one of `master`, `record_filter` and `relation`');
+        $name = $block['relation']['name'];
+        $many = $owner->hasModel() ? Backend::relations()->many($owner::MODEL, $name) : null;
+        $many ?? $fail('no to-many relation `'.$name.'` on '.($owner->hasModel() ? $owner::MODEL : 'a resource without a model'));
+        $child = $this->resources[$block['resource']];
+        $child::MODEL === $many['model'] || $fail("relation `{$name}` holds {$many['model']}, not resource `{$block['resource']}`'s ".($child::MODEL ?: 'records'));
+        $known = $this->relations[$owner::NAME][$name]['resource'] ?? $block['resource'];
+        $known === $block['resource'] || $fail("relation `{$name}` is already listed by resource `{$known}`");
+        $this->relations[$owner::NAME][$name] = ['resource' => $block['resource'], 'links' => $many['links'], 'foreign_key' => $many['foreign_key']];
+    }
+
+    /**
+     * `list` narrowed to the record its `via` names, for `child`'s list (and what runs on it): the record of
+     * a resource `user` may view (404, 403), found in their scope (404), whose page lists that relation
+     * with `child` (404). Without `via`, `list` as it is.
+     */
+    public function within(Resource $child, ListQuery $list, object $user): ListQuery
+    {
+        if ($list->via === []) {
+            return $list;
+        }
+        ['resource' => $name, 'record' => $id, 'relation' => $relation] = $list->via;
+        $parent = $this->relationOf($name, $relation, $user);
+        $parent[1]['resource'] === $child::NAME || throw new HttpError(404);
+
+        return $list->within($parent[0]->find($user, $id) ?? throw new HttpError(404), $relation);
+    }
+
+    /**
+     * Resource `name` (if `user` may view it) and how its pages list `relation`; 404 when they don't.
+     *
+     * @return array{Resource, array{resource: string, links: bool, foreign_key: ?string}}
+     */
+    public function relationOf(string $name, string $relation, object $user): array
+    {
+        $resource = $this->get($name, $user);
+
+        return [$resource, $this->relations[$name][$relation] ?? throw new HttpError(404)];
     }
 
     /** `columns` is 1..12, or weights 1..12, one per child. */
@@ -563,24 +625,24 @@ final class Panel
      * they may not view (nor a detail of such a table), no metric they may not see, only actions their
      * resource schema has, and no container left empty by that. A metric block gets what it shows.
      */
-    public function layout(array $blocks, object $user): array
+    public function layout(array $blocks, object $user, ?Resource $owner = null): array
     {
         $tables = array_column(array_filter(self::leaves($blocks), fn (array $block) => isset($block['id'])), null, 'id');
 
-        return $this->prune($blocks, $user, $tables);
+        return $this->prune($blocks, $user, $tables, $owner);
     }
 
     /** @param  array<string, array>  $tables  the tree's tables by `id` */
-    private function prune(array $blocks, object $user, array $tables): array
+    private function prune(array $blocks, object $user, array $tables, ?Resource $owner): array
     {
-        return array_values(array_filter(array_map(fn (array $block) => $this->block($block, $user, $tables), $blocks)));
+        return array_values(array_filter(array_map(fn (array $block) => $this->block($block, $user, $tables, $owner), $blocks)));
     }
 
-    private function block(array $block, object $user, array $tables): ?array
+    private function block(array $block, object $user, array $tables, ?Resource $owner): ?array
     {
         if ($block['type'] === 'tabs') {
             $block['tabs'] = array_values(array_filter(array_map(
-                fn (array $tab) => [...$tab, 'children' => $this->prune($tab['children'], $user, $tables)],
+                fn (array $tab) => [...$tab, 'children' => $this->prune($tab['children'], $user, $tables, $owner)],
                 $block['tabs'],
             ), fn (array $tab) => $tab['children'] !== []));
 
@@ -588,7 +650,7 @@ final class Panel
         }
         if (isset($block['children'])) {
             // Keys kept: a grid's weights go with the children that stay.
-            $children = array_filter(array_map(fn (array $child) => $this->block($child, $user, $tables), $block['children']));
+            $children = array_filter(array_map(fn (array $child) => $this->block($child, $user, $tables, $owner), $block['children']));
             if (is_array($block['columns'] ?? null)) {
                 $block['columns'] = array_values(array_intersect_key($block['columns'], $children));
             }
@@ -614,6 +676,10 @@ final class Panel
             $block['names'] = $allowed($block['names']);
 
             return $block['names'] === [] ? null : $block;
+        }
+        if (isset($block['relation'])) {
+            $link = $this->relations[$owner::NAME][$block['relation']['name']];
+            $block['relation'] += array_filter(['kind' => $link['links'] ? 'many_to_many' : 'has_many', 'foreign_key' => $link['foreign_key']]);
         }
 
         return $block;

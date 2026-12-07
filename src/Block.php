@@ -62,6 +62,16 @@ final class Block
         ]);
     }
 
+    /**
+     * A relation manager: `resource`'s records in the page record's to-many `relation` — a model's
+     * has-many (or morph-many), or many-to-many with attach and detach. Only on a resource's view and
+     * edit pages; the relation's model is `resource`'s.
+     */
+    public static function relation(string $relation, string $resource, ?array $filters = null, ?array $actions = null, ?string $formMode = null): array
+    {
+        return [...self::table($resource, $filters, $actions, formMode: $formMode), 'relation' => ['name' => $relation]];
+    }
+
     /** A detail's link: the key of the row selected in table `block` goes into its `filter[filter]`. */
     public static function master(string $block, string $filter): array
     {
