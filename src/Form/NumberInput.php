@@ -18,6 +18,12 @@ class NumberInput extends Field
         return $this->prop('min', $min);
     }
 
+    /** A number stored as text (`"1"` in a JSON column, as Nova writes it) reaches the form as one. */
+    public function present(mixed $value): mixed
+    {
+        return is_string($value) && is_numeric($value) ? $value + 0 : $value;
+    }
+
     /** `"10"` is 10 and `"1.5"` is 1.5; `"cheap"` stays text, for "must be a number". */
     public function fromCell(mixed $cell): mixed
     {
@@ -25,9 +31,8 @@ class NumberInput extends Field
         if (is_int($cell) || is_float($cell)) {
             return $cell;
         }
-        $value = parent::fromCell($cell);
 
-        return is_string($value) && is_numeric($value) ? $value + 0 : $value;
+        return $this->present(parent::fromCell($cell));
     }
 
     /**

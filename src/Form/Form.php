@@ -348,6 +348,10 @@ final class Form
         $records = Backend::records();
         // A field of no column (an action's) may be left empty: `required` is what asks for a value.
         $nullable = $record ? $records->nullable($record) : array_fill_keys(array_map(fn (Field $field) => $field->key, $fields), true);
+        // A key inside a JSON column (`options->sip`) holds null as JSON does.
+        foreach ($fields as $field) {
+            str_contains($field->key, '->') && $nullable[$field->key] = true;
+        }
         $own = fn (Field $field) => ! in_array($field->key, $reread, true);
 
         $rules = [];
