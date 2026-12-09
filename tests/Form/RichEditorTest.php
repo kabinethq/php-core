@@ -111,6 +111,19 @@ final class RichEditorTest extends TestCase
 
             RichEditor::byDefault(['raw' => true]);
             $this->assertSame(['raw' => true], array_intersect_key(RichEditor::make('body')->schema('posts')['props'], ['raw' => 1, 'markup' => 1]));
+
+            RichEditor::byDefault(['component' => ['kabinet/TinyMce', ['license_key' => 'gpl']]]);
+            $schema = RichEditor::make('body')->schema('posts');
+            $this->assertSame('kabinet/TinyMce', $schema['component']);
+            $this->assertSame('gpl', $schema['props']['license_key']);
+            $this->assertSame('acme/Quill', RichEditor::make('body')->component('acme/Quill')->schema('posts')['component'], 'its own wins');
+            $this->assertArrayNotHasKey('markup', $schema['props'], 'the markup default stays BASIC');
+            try {
+                RichEditor::byDefault(['component' => ['TinyMce']]);
+                $this->fail('a component named without its vendor passed');
+            } catch (\InvalidArgumentException $error) {
+                $this->assertStringContainsString('vendor/Component', $error->getMessage());
+            }
         } finally {
             RichEditor::byDefault([]);
         }

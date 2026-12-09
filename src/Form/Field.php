@@ -50,6 +50,9 @@ abstract class Field
     /** @var array<string, string> the parents' form keys => the related column each narrows by (`dependsOn`) */
     private array $dependsOn = [];
 
+    /** @var (Closure(?object): mixed)|null */
+    private ?Closure $whenHidden = null;
+
     final public function __construct(public readonly string $key) {}
 
     /** Labelled from its key until `label()` says otherwise (`Label::from`). */
@@ -256,12 +259,29 @@ abstract class Field
 
     /**
      * Shows the field only while `expr` holds for the form's values (`props.visible_when`, see `Expr`).
-     * While hidden it isn't validated and saves as null: a hidden `required` can't block a save. A file field
-     * keeps its file and a many-to-many field its links instead.
+     * While hidden it takes no part in a save: it isn't validated (a hidden `required` can't block one), input
+     * for it is ignored and what it holds stays as stored, unless `whenHidden` says what to write.
      */
     public function visibleWhen(array $expr): static
     {
         return $this->prop('visible_when', $expr);
+    }
+
+    /**
+     * What a save writes to the field while `visibleWhen` hides it: `fn (?object $record) => null` clears what it
+     * held (`record`: the one saved; null on create and for a custom source's record). Written as is, unchecked.
+     */
+    public function whenHidden(Closure $value): static
+    {
+        $this->whenHidden = $value;
+
+        return $this;
+    }
+
+    /** What `whenHidden` writes for `record`, by key: none without it. */
+    public function hiddenValue(?object $record): array
+    {
+        return $this->whenHidden === null ? [] : [$this->key => ($this->whenHidden)($record)];
     }
 
     /** Whether the field shows for the form's `values`. */

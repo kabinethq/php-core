@@ -249,6 +249,8 @@ final class Kabinet
     /**
      * The markup a `RichEditor` without its own `allow`, `disallow` or `raw` keeps: `['allow' => ['elements' => [...],
      * 'attributes' => [...]]]`, `['disallow' => [...]]` (the same shape), `['raw' => true]`, or `[]` for BASIC.
+     * `component`: the editor of one without its own, as `component` takes it, such as
+     * `'component' => ['kabinet/TinyMce', ['license_key' => 'gpl']]`.
      */
     public function richText(array $markup): self
     {

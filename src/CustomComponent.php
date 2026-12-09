@@ -34,6 +34,12 @@ trait CustomComponent
         return $this;
     }
 
+    /** Whether `component` gave it the app's own. */
+    protected function hasComponent(): bool
+    {
+        return $this->component !== null;
+    }
+
     /** Whether the client finds it by the built-in component, such as a file's URLs. */
     protected function keepsComponent(): bool
     {

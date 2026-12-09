@@ -89,6 +89,21 @@ final class ChoiceFieldsTest extends TestCase
         $this->assertRejected(['password' => ['The Password field must be at least 8 characters.']], $form, ['password' => 12345678]);
     }
 
+    public function test_a_secret_may_be_shorter_and_span_lines(): void
+    {
+        $token = Password::make('options->token')->minLength(0);
+        $this->assertSame(['options->token' => 'abc'], Form::make([$token])->accept(['options->token' => 'abc'], $this->user));
+        $this->assertSame(['minLength' => 0], array_intersect_key($token->schema('services')['props'], ['minLength' => 1]));
+
+        $form = Form::make([Password::make('pin')->minLength(4)]);
+        $this->assertRejected(['pin' => ['The Pin field must be at least 4 characters.']], $form, ['pin' => '123']);
+
+        $key = Password::make('options->signing_key')->multiline();
+        $this->assertTrue($key->schema('services')['props']['multiline']);
+        $pem = "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----";
+        $this->assertSame(['options->signing_key' => $pem], Form::make([$key])->accept(['options->signing_key' => $pem], $this->user));
+    }
+
     public function test_a_subclass_is_the_component_it_extends(): void
     {
         $permissions = new class('permissions') extends CheckboxList {};

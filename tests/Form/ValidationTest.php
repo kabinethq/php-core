@@ -173,15 +173,19 @@ final class ValidationTest extends TestCase
         $this->assertErrors(['email' => ['The Email field is required.']], $form, ['notify' => true]);
     }
 
-    public function test_a_save_writes_null_into_a_field_visible_when_hides(): void
+    public function test_a_field_visible_when_hides_takes_no_part_unless_it_says_what_to_write(): void
     {
+        $company = ['op' => 'eq', 'args' => [['field' => 'type'], ['value' => 'company']]];
+        $record = (object) ['id' => 1, 'type' => 'company', 'vat' => 'UA123', 'iban' => 'UA00'];
         $form = Form::make([
             Select::make('type')->options(['company' => 'Company', 'person' => 'Person']),
-            TextInput::make('vat')->required()->visibleWhen(['op' => 'eq', 'args' => [['field' => 'type'], ['value' => 'company']]]),
+            TextInput::make('vat')->required()->visibleWhen($company),
+            TextInput::make('iban')->visibleWhen($company)->whenHidden(fn (?object $saved) => $saved === null ? 'none' : null),
         ]);
-        $record = (object) ['id' => 1, 'type' => 'company', 'vat' => 'UA123'];
 
-        $this->assertSame(['type' => 'person', 'vat' => null], $form->validate(['type' => 'person'], $record, $this->user));
+        // `vat` stays as stored, its input ignored; `iban` is cleared on an update and set on a create.
+        $this->assertSame(['type' => 'person', 'iban' => null], $form->validate(['type' => 'person', 'vat' => 'forged'], $record, $this->user));
+        $this->assertSame(['type' => 'person', 'iban' => 'none'], $form->validateValues(['type' => 'person'], null, $this->user));
     }
 
     public function test_a_hidden_file_field_keeps_its_file_and_ignores_input(): void
@@ -194,6 +198,18 @@ final class ValidationTest extends TestCase
 
         // Unchecked input for it isn't written either: only a shown field's value is checked.
         $this->assertSame(['attached' => false], $form->validate(['attached' => false, 'doc' => ['upload' => 'forged']], $record, $this->user));
+    }
+
+    public function test_a_hidden_json_key_is_left_as_stored(): void
+    {
+        $form = Form::make([
+            Select::make('type')->options(['google' => 'Google', 'smtp' => 'SMTP']),
+            TextInput::make('options->client_id')->required()->visibleWhen(['op' => 'eq', 'args' => [['field' => 'type'], ['value' => 'google']]]),
+        ]);
+        $record = (object) ['id' => 1, 'type' => 'google', 'options' => ['client_id' => 'abc']];
+
+        // Neither nulled (a key the JSON never had, or the one the user never saw go) nor taken from input.
+        $this->assertSame(['type' => 'smtp'], $form->validate(['type' => 'smtp', 'options->client_id' => 'forged'], $record, $this->user));
     }
 
     public function test_a_parent_hidden_from_the_user_still_decides_what_shows(): void

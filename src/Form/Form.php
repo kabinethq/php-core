@@ -149,11 +149,6 @@ final class Form
         }
     }
 
-    private static function keepsWhenHidden(Field $field): bool
-    {
-        return $field instanceof FileUpload || ($field instanceof RelationshipSelect && $field->isMultiple());
-    }
-
     /** @return list<RelationshipSelect> */
     private function multiples(): array
     {
@@ -291,7 +286,7 @@ final class Form
      * A create checks every field, so `required` catches missing ones. An update is partial: it
      * checks the fields present in `input`, and those that read one of them (`depends_on`,
      * `visible_when`), against the record with the changes applied. A field `visible_when` hides
-     * isn't checked and is written as null. `user` is whose input it is: a relationship field
+     * isn't checked or written, unless its `whenHidden` says what to write. `user` is whose input it is: a relationship field
      * accepts only what they may see.
      *
      * Sync rules (`states`) come first. A field they make read-only ignores its input and stores the
@@ -344,14 +339,12 @@ final class Form
         // A create checks what came, as before: a field the model fills itself isn't required of the user.
         self::check($checked, $creating ? $input : $values, $values, $record, $user, $required, $reread, $creating);
 
-        // A hidden field stores null, so a hidden `required` never blocks a save; but a file field keeps its file and
-        // a many-to-many field its links: nulling those would delete what the user never saw being removed.
-        // Either way the input for a hidden field is never written: it wasn't checked.
+        // A hidden field takes no part: its input is never written (it wasn't checked) and what it holds stays,
+        // unless its `whenHidden` says what to write.
         $hidden = array_filter($this->writable(), fn (Field $field) => ! in_array($field, $shown, true));
-        $kept = array_filter($hidden, self::keepsWhenHidden(...));
         $ruled = array_map(fn (array $state) => $state['value'], array_filter($held, fn (array $state) => array_key_exists('value', $state)));
-        $nulled = array_fill_keys(array_map(fn (Field $field) => $field->key, array_diff_key($hidden, $kept)), null);
-        $written = [...array_diff_key($changes, array_flip(array_map(fn (Field $field) => $field->key, $kept))), ...$nulled, ...$ruled];
+        $cleared = array_merge([], ...array_map(fn (Field $field) => $field->hiddenValue($creating ? null : $record), array_values($hidden)));
+        $written = [...array_diff_key($changes, array_flip(array_map(fn (Field $field) => $field->key, $hidden))), ...$cleared, ...$ruled];
         $this->checkRules([...$present, ...$written], $creating ? null : $record);
 
         return $written;

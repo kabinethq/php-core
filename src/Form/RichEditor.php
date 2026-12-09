@@ -52,6 +52,9 @@ class RichEditor extends TextInput
     /** The panel's default markup (`Kabinet::richText`): what a field without its own gets. */
     private static array $default = [];
 
+    /** The panel's editor (`Kabinet::richText`'s `component`), as `component` takes it: for a field without its own. */
+    private static ?array $editor = null;
+
     /** @var array<string, HtmlSanitizer> by the markup they keep */
     private static array $sanitizers = [];
 
@@ -94,10 +97,20 @@ class RichEditor extends TextInput
         return $this->choose('raw', true);
     }
 
-    /** The panel's default markup (`Kabinet::richText`): the shape it takes, checked. */
+    /**
+     * The panel's default markup (`Kabinet::richText`): the shape it takes, checked. `component` is the editor for
+     * fields without their own, as `component` takes it: `['kabinet/TinyMce', ['license_key' => 'gpl']]`.
+     */
     public static function byDefault(array $markup): void
     {
+        $editor = $markup['component'] ?? null;
+        unset($markup['component']);
+        if ($editor !== null) {
+            $editor = array_values((array) $editor);
+            self::make('rich_text')->component(...$editor);
+        }
         self::$default = self::normalized($markup, 'Panel `rich_text`');
+        self::$editor = $editor;
     }
 
     public function validate(string $where): void
@@ -113,6 +126,9 @@ class RichEditor extends TextInput
     {
         unset($this->props['markup'], $this->props['raw']);
         $this->props = [...$this->props, ...$this->markupProps()];
+        if (self::$editor !== null && ! $this->hasComponent()) {
+            $this->component(...self::$editor);
+        }
 
         return parent::schema($resource);
     }

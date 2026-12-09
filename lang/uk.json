@@ -26,7 +26,6 @@
     "The :attribute field must be a date (YYYY-MM-DD).": "Поле :attribute має бути датою (РРРР-ММ-ДД).",
     "The :attribute field must be a date and time (ISO 8601 in UTC).": "Поле :attribute має бути датою й часом (ISO 8601 в UTC).",
     "The :attribute field must be a file.": "Поле :attribute має бути файлом.",
-    "The :attribute field must be at least 8 characters.": "Поле :attribute має містити щонайменше 8 символів.",
     "The :attribute field must be true or false.": "Поле :attribute має бути «так» або «ні».",
     "The :attribute field must be a file of type: :values.": "Поле :attribute має бути файлом одного з типів: :values.",
     "The :attribute field must not be greater than :max kilobytes.": "Поле :attribute має бути не більшим за :max КБ.",
