@@ -72,6 +72,12 @@ abstract class Field
         return $this->prop('helper_text', $text);
     }
 
+    /** Takes the form's whole width (`props.full_width`), not the column the other fields share: a rich text editor. */
+    public function fullWidth(): static
+    {
+        return $this->prop('full_width', true);
+    }
+
     /** Must be present and not blank, on create and whenever an update sends it. */
     public function required(): static
     {

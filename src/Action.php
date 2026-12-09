@@ -37,6 +37,10 @@ final class Action
 
     private bool $destructive = false;
 
+    private ?string $icon = null;
+
+    private ?string $button = null;
+
     /** The policy ability each record is checked against; a standalone action's, the model (`standalone`). */
     private string $ability = 'update';
 
@@ -206,6 +210,22 @@ final class Action
         return $this;
     }
 
+    /** An icon on its button: a name in the frontend's registry (Lucide's, such as `send`). */
+    public function icon(string $name): self
+    {
+        $this->icon = $name;
+
+        return $this;
+    }
+
+    /** How its button shows, `icon`, `label` or `both`, whatever the panel's `buttons` says. */
+    public function button(string $show): self
+    {
+        $this->button = Backend::buttonShow($show, "Action `{$this->name}` button");
+
+        return $this;
+    }
+
     /** It destroys data: the UI shows it red. */
     public function destructive(): self
     {
@@ -258,6 +278,12 @@ final class Action
         }
         if ($this->destructive) {
             $schema['destructive'] = true;
+        }
+        if ($this->icon !== null) {
+            $schema['icon'] = $this->icon;
+        }
+        if ($this->button !== null) {
+            $schema['button'] = $this->button;
         }
         if ($this->confirm !== null) {
             $schema['confirm'] = $this->confirm;

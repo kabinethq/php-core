@@ -36,6 +36,12 @@ final class Backend
     /** The framework's translations (`translateWith`); English as written until an adapter sets them. */
     private static ?Translator $translator = null;
 
+    /** The bootstrap's `buttons` (`buttons`): how the panel's buttons show; null, the frontend's default (both). */
+    private static ?string $buttons = null;
+
+    /** Tables' filters behind a Filters button unless a table says (`Table::filtersDropdown`). */
+    private static bool $filtersDropdown = false;
+
     /** The bootstrap's `timezone` (`timezone`): moments shown in it, unless a field names its own. */
     private static ?string $timezone = null;
 
@@ -120,6 +126,42 @@ final class Backend
     public static function themeSettings(): array
     {
         return self::$theme;
+    }
+
+    /**
+     * How the panel's buttons show, its own (New, Edit, Save…) and the actions that don't say: `icon`, `label` or
+     * `both`; null, the default, is both. A button without an icon shows its label.
+     *
+     * @internal the adapter's, at boot
+     */
+    public static function buttons(?string $show): void
+    {
+        self::$buttons = $show === null ? null : self::buttonShow($show, 'Buttons');
+    }
+
+    public static function filtersDropdown(bool $dropdown): void
+    {
+        self::$filtersDropdown = $dropdown;
+    }
+
+    public static function filtersDropdownSetting(): bool
+    {
+        return self::$filtersDropdown;
+    }
+
+    public static function buttonsSetting(): ?string
+    {
+        return self::$buttons;
+    }
+
+    /** @internal `$show` checked: `icon`, `label` or `both`; `$what` names the setting in the error. */
+    public static function buttonShow(string $show, string $what): string
+    {
+        if (! in_array($show, ['icon', 'label', 'both'], true)) {
+            throw new LogicException("{$what} `{$show}`: expected `icon`, `label` or `both`.");
+        }
+
+        return $show;
     }
 
     /**

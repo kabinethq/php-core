@@ -5,6 +5,7 @@ namespace Kabinet\Tests\Form;
 use InvalidArgumentException;
 use Kabinet\Form\Field;
 use Kabinet\Form\RelationshipSelect;
+use Kabinet\Form\RichEditor;
 use Kabinet\Form\Select;
 use Kabinet\Form\TextInput;
 use LogicException;
@@ -16,6 +17,12 @@ final class FieldSchemaTest extends TestCase
     public function test_no_dependencies_is_no_depends_on(): void
     {
         $this->assertArrayNotHasKey('depends_on', Select::make('city')->dependsOn(['country'])->dependsOn([])->schema('customers')['props']);
+    }
+
+    public function test_full_width_is_a_flag_only_when_set(): void
+    {
+        $this->assertTrue(RichEditor::make('body')->fullWidth()->schema('posts')['props']['full_width']);
+        $this->assertArrayNotHasKey('full_width', RichEditor::make('body')->schema('posts')['props']);
     }
 
     public function test_helper_text_is_a_prop_only_when_set(): void

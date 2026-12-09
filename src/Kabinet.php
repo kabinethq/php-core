@@ -513,12 +513,14 @@ final class Kabinet
     }
 
     /**
-     * A resource with a custom source has no model's query or records: no actions (they run on a model's
-     * records), metrics answer by `using`, and a form keeps to fields that need no model.
+     * A resource with a custom source has no model's query or records: only standalone actions, which get the
+     * checked list query instead (an export), metrics answer by `using`, and a form keeps to fields that need no model.
      */
     private static function validateCustom(string $where, Resource $resource): void
     {
-        $resource->allActions() === [] || throw new LogicException("{$where}: actions run on a model's records; a custom source has none.");
+        foreach ($resource->allActions() as $action) {
+            $action->target === Action::STANDALONE || throw new LogicException("{$where} action `{$action->name}`: record and bulk actions run on a model's records; a custom source has standalone ones only.");
+        }
         foreach ($resource->metrics() as $metric) {
             $metric->hasUsing() || throw new LogicException("{$where} metric `{$metric->name}`: a custom source's metric answers by `using`.");
         }

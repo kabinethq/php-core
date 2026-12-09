@@ -64,6 +64,7 @@ final class Api
             'pages' => $this->kabinet->pageLinks($user),
             'menu' => $this->kabinet->menuFor($user),
             'theme' => Backend::themeSettings(),
+            ...(Backend::buttonsSetting() !== null ? ['buttons' => Backend::buttonsSetting()] : []),
             ...(Backend::timezoneSetting() !== null ? ['timezone' => Backend::timezoneSetting()] : []),
             'locale' => Backend::translator()->locale(),
             // Polling stays on even with a push: a dropped socket misses what was sent meanwhile.

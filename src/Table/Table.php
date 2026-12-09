@@ -34,6 +34,11 @@ final class Table
 
     private bool $paginated = true;
 
+    private bool $searchable = true;
+
+    /** Null: as the panel says (`Backend::filtersDropdown`). */
+    private ?bool $filtersDropdown = null;
+
     /** The sort when the client asks for none, as `sort` says it: `id`, `-id`. */
     private ?string $defaultSort = null;
 
@@ -112,6 +117,22 @@ final class Table
         return $this;
     }
 
+    /** `false`: no search box though columns are searchable, and no global search hits; pickers still search. */
+    public function searchable(bool $searchable = true): self
+    {
+        $this->searchable = $searchable;
+
+        return $this;
+    }
+
+    /** The toolbar's filters behind a Filters button next to the search, as Nova shows them; or not, whatever the panel says. */
+    public function filtersDropdown(bool $dropdown = true): self
+    {
+        $this->filtersDropdown = $dropdown;
+
+        return $this;
+    }
+
     /**
      * `false`: one list of every row, no pages, for a short report (`paginated: false`). A list with more rows
      * than `Source\Page::LIMIT` is refused, not cut short.
@@ -149,7 +170,8 @@ final class Table
         return [
             'columns' => array_map(fn (Column $column) => $column->schema(), $this->columns),
             'filters' => array_map(fn (Filter $filter) => $filter->schema($resource), $this->filters),
-            'searchable' => $this->isSearchable(),
+            'searchable' => $this->hasSearchBox(),
+            ...(($this->filtersDropdown ?? Backend::filtersDropdownSetting()) ? ['filters_dropdown' => true] : []),
             'per_page' => $this->perPage,
             ...($this->perPageOptions === null ? [] : ['per_page_options' => $this->perPageOptions]),
             ...($this->refresh === null ? [] : ['refresh' => $this->refresh]),
@@ -172,8 +194,9 @@ final class Table
             $errors['search'] = "This table can't be searched.";
         }
 
+        $values = $this->withDefaults($list->filter);
         $filters = [];
-        foreach ($this->parentsFirst($list->filter) as $key => $value) {
+        foreach ($this->parentsFirst($values) as $key => $value) {
             $filter = $this->filter((string) $key);
             if ($filter === null) {
                 $errors["filter.$key"] = "There is no filter `$key`.";
@@ -185,7 +208,7 @@ final class Table
             }
             $parents = array_filter($filter->dependencies(), fn (string $parent) => ! isset($errors["filter.$parent"]));
             try {
-                $filters[$key] = $filter->parse($value, Dependencies::of($list->filter, $parents));
+                $filters[$key] = $filter->parse($value, Dependencies::of($values, $parents));
             } catch (InvalidArgumentException $invalid) {
                 $errors["filter.$key"] = $invalid->getMessage();
             }
@@ -208,7 +231,7 @@ final class Table
             $list->sort ?? $this->defaultSort,
             $list->search,
             $filters,
-            array_map(fn (Column $column) => $column->key, $this->searchable()),
+            array_map(fn (Column $column) => $column->key, $this->searchColumns()),
             $summaries,
         );
     }
@@ -226,7 +249,7 @@ final class Table
         $errors = [];
 
         if ($list->search !== null) {
-            $columns = array_map(fn (Column $column) => $column->key, $this->searchable());
+            $columns = array_map(fn (Column $column) => $column->key, $this->searchColumns());
             if ($columns === []) {
                 $errors['search'] = "This table can't be searched.";
             } else {
@@ -235,7 +258,8 @@ final class Table
             }
         }
 
-        foreach ($this->parentsFirst($list->filter) as $key => $value) {
+        $values = $this->withDefaults($list->filter);
+        foreach ($this->parentsFirst($values) as $key => $value) {
             $filter = $this->filter((string) $key);
             if ($filter === null) {
                 $errors["filter.$key"] = "There is no filter `$key`.";
@@ -249,7 +273,7 @@ final class Table
             // An invalid parent narrows nothing: its own error is the one to show.
             $parents = array_filter($filter->dependencies(), fn (string $parent) => ! isset($errors["filter.$parent"]));
             try {
-                $filter->narrow($query, $value, $user, Dependencies::of($list->filter, $parents));
+                $filter->narrow($query, $value, $user, Dependencies::of($values, $parents));
             } catch (InvalidArgumentException $invalid) {
                 $errors["filter.$key"] = $invalid->getMessage();
             }
@@ -393,6 +417,20 @@ final class Table
         return $filter instanceof SelectFilter && $filter->getRelationship() ? $filter : null;
     }
 
+    /** `filters` with each required filter the client left blank or out set to its `default`. */
+    private function withDefaults(array $filters): array
+    {
+        foreach ($this->filters as $filter) {
+            $value = $filters[$filter->key] ?? null;
+            $blank = is_array($value) ? array_filter($value, fn ($part) => $part !== null && $part !== '') === [] : $value === null;
+            if ($filter->isRequired() && $blank) {
+                $filters[$filter->key] = $filter->defaultValue();
+            }
+        }
+
+        return $filters;
+    }
+
     /**
      * `filters` with those that depend on others last, so their parents' errors are known by then.
      *
@@ -427,6 +465,9 @@ final class Table
         $graph = [];
         foreach ($this->filters as $filter) {
             $filter->validate($where);
+            if ($filter->isRequired() && $filter->defaultValue() === null) {
+                throw new LogicException("{$where} filter `{$filter->key}`: a required filter needs a `default`, which the list takes without a value.");
+            }
             $needsModel = $filter->hasQuery() || $filter instanceof TrashedFilter || ($filter instanceof SelectFilter && $filter->getRelationship() !== null);
             if (! $model && $needsModel) {
                 throw new LogicException("{$where} filter `{$filter->key}`: a custom source gets the filter's value in its list query; `query`, `relationship` and the trashed filter narrow a model's query only.");
@@ -463,14 +504,20 @@ final class Table
         }
     }
 
-    /** Whether the table has a search box: some column is searchable. */
+    /** Whether the list searches: some column is searchable. Pickers search it even without a search box. */
     public function isSearchable(): bool
     {
-        return $this->searchable() !== [];
+        return $this->searchColumns() !== [];
+    }
+
+    /** Whether the table shows a search box and its resource gives global search hits. */
+    public function hasSearchBox(): bool
+    {
+        return $this->searchable && $this->isSearchable();
     }
 
     /** @return list<Column> */
-    private function searchable(): array
+    private function searchColumns(): array
     {
         return array_values(array_filter($this->columns, fn (Column $column) => $column->isSearchable()));
     }

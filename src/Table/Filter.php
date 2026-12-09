@@ -2,6 +2,7 @@
 
 namespace Kabinet\Table;
 
+use BackedEnum;
 use Closure;
 use InvalidArgumentException;
 use Kabinet\Backend;
@@ -24,6 +25,10 @@ abstract class Filter
     /** @var (Closure(object, mixed): void)|null */
     private ?Closure $query = null;
 
+    private mixed $default = null;
+
+    private bool $required = false;
+
     final public function __construct(public readonly string $key) {}
 
     /** Labelled from its key until `label()` says otherwise (`Label::from`). */
@@ -37,6 +42,49 @@ abstract class Filter
         $this->label = $label;
 
         return $this;
+    }
+
+    /**
+     * The value the filter starts with, as the client sends it: an option, `true`, a range's parts
+     * (`['min' => 5]`). A closure is asked on every request, such as for the current year.
+     *
+     * @param  mixed|Closure(): mixed  $value
+     */
+    public function default(mixed $value): static
+    {
+        $this->default = $value;
+
+        return $this;
+    }
+
+    /** It can't be cleared: without a value in the list query, the list takes `default` (a report's year). */
+    public function required(): static
+    {
+        $this->required = true;
+
+        return $this;
+    }
+
+    public function isRequired(): bool
+    {
+        return $this->required;
+    }
+
+    /** `default` as the client sends it: text, or a range's parts as text. */
+    public function defaultValue(): string|array|null
+    {
+        return self::sent($this->default instanceof Closure ? ($this->default)() : $this->default);
+    }
+
+    private static function sent(mixed $value): string|array|null
+    {
+        return match (true) {
+            $value === null, is_string($value) => $value,
+            is_bool($value) => $value ? 'true' : 'false',
+            $value instanceof BackedEnum => (string) $value->value,
+            is_array($value) => array_map(self::sent(...), array_filter($value, fn ($part) => $part !== null)),
+            default => (string) $value,
+        };
     }
 
     /**
@@ -97,7 +145,7 @@ abstract class Filter
     /** `resource` locates endpoints the filter's props point at, such as its options. */
     public function schema(string $resource): array
     {
-        $props = array_filter(['label' => $this->label, 'depends_on' => $this->dependencies()]);
+        $props = array_filter(['label' => $this->label, 'depends_on' => $this->dependencies(), 'default' => $this->defaultValue(), 'required' => $this->required]);
 
         return ['key' => $this->key, 'component' => Protocol::name($this), ...($props ? ['props' => $props] : [])];
     }

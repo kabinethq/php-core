@@ -377,10 +377,16 @@ abstract class Resource
 
     /**
      * The live records `user` may see as their list shows them for `list`: searched, filtered and in
-     * its order, all pages. A bad sort or filter is a 422, as on the list.
+     * its order, all pages. A bad sort or filter is a 422, as on the list. Without a model there's no
+     * query: `list` itself, checked, for `list()` to read a page at a time (a standalone action's records).
      */
     public function listed(object $user, ListQuery $list): object
     {
+        if (! $this->hasModel()) {
+            $this->extendedTable()->for($user)->resolve($list, $user);
+
+            return $list;
+        }
         $query = $this->scope($user, $this->query());
         if ($list->parent !== null) {
             $query = Backend::relations()->within($query, $list->parent, $list->relation);
@@ -399,7 +405,7 @@ abstract class Resource
     {
         $table = $this->extendedTable()->for($user);
         $keyed = $this->source() instanceof Finds;
-        if (! $keyed || ! $table->isSearchable() || static::SEARCH_TITLE === null || $table->column(static::SEARCH_TITLE) === null) {
+        if (! $keyed || ! $table->hasSearchBox() || static::SEARCH_TITLE === null || $table->column(static::SEARCH_TITLE) === null) {
             return [];
         }
         // A model's first records without counting them all, as a page would.

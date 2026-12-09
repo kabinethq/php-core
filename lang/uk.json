@@ -49,5 +49,7 @@
     "Unprocessable Content": "Дані недійсні",
     "Unsupported protocol version.": "Непідтримувана версія протоколу.",
     "Upgrade Required": "Потрібне оновлення",
-    "The :attribute field must be a valid JSON string.": "Поле :attribute має містити коректний JSON."
+    "The :attribute field must be a valid JSON string.": "Поле :attribute має містити коректний JSON.",
+    "Total": "Разом",
+    "Average": "Середнє"
 }
