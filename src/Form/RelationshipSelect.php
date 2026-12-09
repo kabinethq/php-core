@@ -2,6 +2,7 @@
 
 namespace Kabinet\Form;
 
+use Closure;
 use Kabinet\Backend;
 use Kabinet\Relationship;
 use LogicException;
@@ -22,6 +23,19 @@ class RelationshipSelect extends Field
     public function relationship(string $relationship, string $title): static
     {
         $this->relationship = new Relationship($relationship, $title);
+
+        return $this;
+    }
+
+    /**
+     * Narrows the options, and what a save accepts, past the related model's policy: `scope` gets the user and the
+     * related query and returns it (`Relationship::scope`). Call it after `relationship`.
+     *
+     * @param  Closure(object, object): object  $scope
+     */
+    public function scope(Closure $scope): static
+    {
+        $this->relationship->scope($scope);
 
         return $this;
     }
@@ -69,6 +83,9 @@ class RelationshipSelect extends Field
     public function validate(string $where): void
     {
         $this->relationship->validate("{$where} field `{$this->key}`");
+        if ($this->relationship->isReference() && $this->relationship->hasScope()) {
+            throw new LogicException("{$where} field `{$this->key}`: `scope` narrows a model's `relationship`; `to` picks as the resource lists.");
+        }
         if ($this->multiple && $this->relationship->isReference()) {
             throw new LogicException("{$where} field `{$this->key}`: `multiple` takes a model's many-to-many `relationship`, not `to`.");
         }
@@ -92,7 +109,7 @@ class RelationshipSelect extends Field
     /** The same options as the options endpoint gives for these parents' values. */
     public function isOptionFor(mixed $value, array $depends, ?object $record, object $user): bool
     {
-        return $this->relationship->find($this->model($record), $user, $value, $depends) !== null;
+        return $this->relationship->find($this->model($record), $user, $value, $this->byColumn($depends)) !== null;
     }
 
     /** The model the relationship hangs off; a reference (`to`) needs none. */

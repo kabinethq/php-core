@@ -64,8 +64,13 @@ interface Records
     /** Whether `column` holds integers only. */
     public function isInteger(object $record, string $column): bool;
 
-    /** Whether another row of `model`'s table than `except` has `value` in `column`, trash included. */
-    public function taken(string $model, string $column, mixed $value, ?object $except): bool;
+    /**
+     * Whether another row of `model`'s table than `except` has `value` in `column`, trash included; with `where`
+     * (column => value, null for none), only among the rows that hold those values.
+     *
+     * @param  array<string, mixed>  $where
+     */
+    public function taken(string $model, string $column, mixed $value, ?object $except, array $where = []): bool;
 
     /** Calls `purged` with every record of `model` deleted for good, by whatever path. */
     public function onPurge(string $model, Closure $purged): void;

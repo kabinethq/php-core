@@ -101,3 +101,12 @@ final class Invoices extends MenuResource
         return ['Продажі'];
     }
 }
+
+final class Attachments extends MenuResource
+{
+    public const NAME = 'attachments';
+
+    public const LABEL = 'Attachments';
+
+    public const MENU = false;
+}

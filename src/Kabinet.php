@@ -3,6 +3,7 @@
 namespace Kabinet;
 
 use Closure;
+use Kabinet\Form\RichEditor;
 use Kabinet\Http\HttpError;
 use Kabinet\Http\Request;
 use Kabinet\Http\Response;
@@ -36,6 +37,9 @@ final class Kabinet
 
     /** @var (Closure(Menu, object): void)|null the app's own menu (`menu`); null: made from the resources and pages */
     private ?Closure $menu = null;
+
+    /** @var array<string, array{?string, int}> the icon and sort of menu groups, by label (`group`) */
+    private array $groups = [];
 
     /** @var list<Closure(Menu, object): void> what modules add to the menu (`extendMenu`) */
     private array $menuExtensions = [];
@@ -137,6 +141,7 @@ final class Kabinet
             throw new LogicException("Resource `{$resource}`: FORM_MODE `".$resource::FORM_MODE.'` is not `page`, `modal` or `drawer`.');
         }
         $this->resources[$resource::NAME] = $registered = new $resource;
+        $resource::MODEL === '' || Scope::show($resource::MODEL);
         $registered->extendWith($this->extensionOf($resource));
         $registered->deletesFiles();
         foreach ($registered->metrics() as $metric) {
@@ -242,6 +247,29 @@ final class Kabinet
     }
 
     /**
+     * The markup a `RichEditor` without its own `allow`, `disallow` or `raw` keeps: `['allow' => ['elements' => [...],
+     * 'attributes' => [...]]]`, `['disallow' => [...]]` (the same shape), `['raw' => true]`, or `[]` for BASIC.
+     */
+    public function richText(array $markup): self
+    {
+        RichEditor::byDefault($markup);
+
+        return $this;
+    }
+
+    /**
+     * The icon and sort of the menu group `label`, the one resources' and pages' `GROUP` names: `group('Comments',
+     * icon: 'message-square', sort: 10)`, once for every resource in it. A group no menu has is left alone,
+     * as menus are built per user; a group given its own icon or sort (`Menu::group(...)->icon()`) keeps it.
+     */
+    public function group(string $label, ?string $icon = null, int $sort = 0): self
+    {
+        $this->groups[$label] = [$icon, $sort];
+
+        return $this;
+    }
+
+    /**
      * Adds to the menu, whichever way it is built: for modules that bring their own links. Called in the
      * order registered, after the menu itself; `$menu->in('Sales')` finds a group or makes it.
      *
@@ -255,8 +283,8 @@ final class Kabinet
     }
 
     /**
-     * The menu `user` sees. Without `menu`: the pages, then the resources, in registration order, each in
-     * its `GROUP` path; `SORT` reorders them.
+     * The menu `user` sees. Without `menu`: the pages, then the resources (but those with `MENU = false`), in
+     * registration order, each in its `GROUP` path; `SORT` reorders them.
      *
      * @return list<array>
      */
@@ -269,13 +297,14 @@ final class Kabinet
             foreach ($this->pages as $page) {
                 $root->in(...$page::group())->add(Menu::page($page::class));
             }
-            foreach ($this->resources as $resource) {
+            foreach (array_filter($this->resources, fn (Resource $resource) => $resource::MENU) as $resource) {
                 $root->in(...$resource::group())->add(Menu::resource($resource::class));
             }
         }
         foreach ($this->menuExtensions as $extend) {
             $extend($root, $user);
         }
+        $root->style($this->groups);
 
         return $root->entries($this, $user);
     }
@@ -424,6 +453,7 @@ final class Kabinet
         foreach ($this->resources as $name => $resource) {
             $resource->extendedForm()->validateDependencies("Resource `{$name}` form");
             self::validateMultiples($name, $resource);
+            self::validateRelatedSorts($name, $resource);
             $resource->extendedTable()->validate("Resource `{$name}` table", $resource->extendedForm(), $resource->hasModel());
             $resource->hasModel() || self::validateCustom("Resource `{$name}`", $resource);
             $source = $resource->source();
@@ -462,6 +492,20 @@ final class Kabinet
             if ($field instanceof Form\RelationshipSelect && $field->isMultiple()
                 && ! ($resource->hasModel() && (Backend::relations()->many($resource::MODEL, $field->getRelationship()->name)['links'] ?? false))) {
                 throw new LogicException("Resource `{$name}` form field `{$field->key}`: `multiple` needs a many-to-many relationship `{$field->getRelationship()->name}` on the resource's model.");
+            }
+        }
+    }
+
+    /** A relation column (`topic.title`) sorts by its related record's value: a to-one relation has one per row, a to-many many. */
+    private static function validateRelatedSorts(string $name, Resource $resource): void
+    {
+        $table = $resource->extendedTable();
+        foreach ($table->columnKeys() as $key) {
+            $column = $table->column($key);
+            $relationship = $column->relationship();
+            if ($resource->hasModel() && $column->isSortable() && ! $column->sortsByQuery() && $relationship !== null && ! $relationship->isReference()
+                && Backend::relations()->many($resource::MODEL, $relationship->name) !== null) {
+                throw new LogicException("Resource `{$name}` column `{$key}`: `{$relationship->name}` is a to-many relation, so there is no one value to sort by.");
             }
         }
     }

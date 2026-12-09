@@ -10,9 +10,9 @@ use LogicException;
 
 /**
  * A belongs-to relationship, such as an order's `customer`, whose related records a user sees only
- * through the related model's policy scope. Or a reference (`to`): a foreign key naming a record of
- * another resource, whatever its source, found through that source (`Source\Finds`) as the user
- * finds it there.
+ * through the related model's policy scope, when a resource shows that model (`Scope::related`). Or a
+ * reference (`to`): a foreign key naming a record of another resource, whatever its source, found
+ * through that source (`Source\Finds`) as the user finds it there.
  *
  * One `Relationship` backs the form field (its options and its validation), the table column (the
  * related title) and the filter, so all three agree on which records a user may pick.
@@ -28,6 +28,27 @@ final class Relationship
      * @param  class-string<Resource>|null  $resource  for a reference (`to`): the resource whose records the key names
      */
     public function __construct(public readonly string $name, public readonly string $title, private readonly ?string $resource = null) {}
+
+    /** @var (Closure(object, object): object)|null the app's own narrowing of the related query (`scope`) */
+    private ?Closure $scope = null;
+
+    /**
+     * Narrows the related records further, after the related model's policy (`Scope::related`): `scope` gets the
+     * user and the related query and returns it, such as `fn (User $user, Builder $query) => $query->where('active', true)`.
+     *
+     * @param  Closure(object, object): object  $scope
+     */
+    public function scope(Closure $scope): self
+    {
+        $this->scope = $scope;
+
+        return $this;
+    }
+
+    public function hasScope(): bool
+    {
+        return $this->scope !== null;
+    }
 
     /**
      * A foreign key naming a record of `resource` (its source must `Finds`), known by its value `title`:
@@ -82,19 +103,17 @@ final class Relationship
 
     /**
      * The related records `user` may see, of the relationship of `model`, narrowed by the parents'
-     * values `depends` (see `Dependencies::of`): a parent's key is a column of the related table,
-     * such as a customer's `region_id`, and a parent without a value narrows nothing.
+     * values `depends` by the related column each narrows (`Field::byColumn`), such as a customer's
+     * `region_id`; a parent without a value narrows nothing.
      *
      * A parent's value must already be one the parent accepts (see `Http\Api::options`): a value
      * that isn't a key of the column's type would fail the query, not match nothing.
-     *
-     * ponytail: the column must share the parent's name; take a closure when an app narrows otherwise.
      *
      * @param  array<string, string>  $depends
      */
     public function scoped(string $model, object $user, array $depends = []): object
     {
-        $query = Scope::of($user, Backend::relations()->query($model, $this->name));
+        $query = $this->visible($user, Backend::relations()->query($model, $this->name));
         foreach ($depends as $column => $value) {
             Backend::queries()->where($query, $column, '=', $value);
         }
@@ -191,7 +210,7 @@ final class Relationship
     private function visibleTo(object $user): Closure
     {
         return function (object $related) use ($user) {
-            $related = Scope::of($user, $related);
+            $related = $this->visible($user, $related);
             Backend::queries()->orderBy($related, $this->title);
             Backend::queries()->orderByKey($related);
 
@@ -286,7 +305,15 @@ final class Relationship
     {
         $relations = Backend::relations();
 
-        return Scope::of($user, $relations->within($relations->query($record::class, $this->name), $record, $this->name));
+        return $this->visible($user, $relations->within($relations->query($record::class, $this->name), $record, $this->name));
+    }
+
+    /** The related records of `query` that `user` may see: the related model's policy (`Scope::related`), then the app's `scope`. */
+    private function visible(object $user, object $query): object
+    {
+        $query = Scope::related($user, $query);
+
+        return $this->scope === null ? $query : ($this->scope)($user, $query);
     }
 
     /** Where the client fetches a field's options. */

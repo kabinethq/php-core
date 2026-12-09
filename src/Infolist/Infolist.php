@@ -5,6 +5,7 @@ namespace Kabinet\Infolist;
 use Kabinet\Form\Field;
 use Kabinet\Form\Form;
 use Kabinet\Form\RelationshipSelect;
+use Kabinet\Form\RichEditor;
 use Kabinet\Table\Column;
 use Kabinet\Table\Table;
 use LogicException;
@@ -30,11 +31,21 @@ final class Infolist
     /** The entries `user` may see, by their own `visible` and that of the fields and columns of `form` and `table` they show. */
     public function for(object $user, Form $form, Table $table): self
     {
-        return new self(array_values(array_filter($this->entries, function (Entry $entry) use ($user, $form, $table) {
+        $shown = array_filter($this->entries, function (Entry $entry) use ($user, $form, $table) {
             $hidden = array_filter(self::sources($entry, $form, $table), fn (Field|Column $source) => ! $source->isVisibleTo($user));
 
             return $entry->isVisibleTo($user) && $hidden === [];
-        })));
+        });
+
+        return new self(array_values(array_map(fn (Entry $entry) => self::withEditor($entry, $form), $shown)));
+    }
+
+    /** An `HtmlEntry` cleans as the form's `RichEditor` with its key does, so the view page keeps what the form keeps. */
+    private static function withEditor(Entry $entry, Form $form): Entry
+    {
+        $field = $form->field($entry->key);
+
+        return $entry instanceof HtmlEntry && $field instanceof RichEditor ? $entry->cleanedBy($field) : $entry;
     }
 
     public function schema(): array

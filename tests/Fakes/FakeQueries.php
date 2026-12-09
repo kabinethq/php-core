@@ -33,7 +33,7 @@ final class FakeQueries implements Queries
 
     public function search(object $query, string $term, array $columns, Closure $scope): void {}
 
-    public function orderBy(object $query, string $column, bool $descending = false): void {}
+    public function orderBy(object $query, string $column, bool $descending = false, ?Closure $scope = null): void {}
 
     public function orderByKey(object $query): void {}
 

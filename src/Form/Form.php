@@ -2,6 +2,7 @@
 
 namespace Kabinet\Form;
 
+use Closure;
 use Kabinet\Backend;
 use Kabinet\Dependencies;
 use Kabinet\Key;
@@ -27,10 +28,43 @@ final class Form
         private readonly array $defaults = [],
     ) {}
 
+    /** @var list<Closure(array, ?object): array> checks over several fields (`rule`), in order */
+    private array $rules = [];
+
     /** @param list<Field> $fields */
     public static function make(array $fields): self
     {
         return new self($fields, $fields);
+    }
+
+    /**
+     * A check over several fields, once each field passed its own: `rule` gets the values the record will hold
+     * after the write (the record's, with the checked input on top; a new record's: the input and the defaults)
+     * and the record (null on create and in an action without one). It returns messages by field key, one or a
+     * list each (`:attribute` reads the field's label); none: valid. Every rule runs, in order, and their messages
+     * make one 422:
+     * `->rule(fn (array $values, ?Item $item) => $values['parent_id'] === $values['id'] ? ['parent_id' => 'Not itself.'] : [])`.
+     *
+     * @param  Closure(array<string, mixed>, ?object): array<string, string|list<string>>  $rule
+     */
+    public function rule(Closure $rule): self
+    {
+        $this->rules[] = $rule;
+
+        return $this;
+    }
+
+    /**
+     * This form with `fields` after its own, its rules kept: what modules add (`Kabinet::extend`).
+     *
+     * @param  list<Field>  $fields
+     */
+    public function with(array $fields): self
+    {
+        $form = self::make([...$this->fields, ...$fields]);
+        $form->rules = $this->rules;
+
+        return $form;
     }
 
     /** The fields `user` may see, and which of them they may change: the form as they get it, read it and write it. */
@@ -46,7 +80,10 @@ final class Form
             }
         }
 
-        return new self($fields, $this->all, array_values(array_map(fn (Field $field) => $field->key, $readonly)), $defaults);
+        $form = new self($fields, $this->all, array_values(array_map(fn (Field $field) => $field->key, $readonly)), $defaults);
+        $form->rules = $this->rules;
+
+        return $form;
     }
 
     public function schema(string $resource): array
@@ -164,9 +201,13 @@ final class Form
     public function validateDependencies(string $where): void
     {
         $graph = [];
+        $keys = array_map(fn (Field $field) => $field->key, $this->fields);
         foreach ($this->fields as $field) {
             $field->validate($where);
             $graph[$field->key] = $field->reads();
+            foreach (array_diff($field->uniqueWhere(), $keys) as $unknown) {
+                throw new LogicException("{$where} field `{$field->key}`: no field `{$unknown}` for `unique`'s `where`.");
+            }
         }
         Dependencies::validate($graph, $where, 'field');
         $this->validateSync($where);
@@ -297,7 +338,7 @@ final class Form
         $values = [...$present, ...$changes];
         $shown = array_filter($this->writable(), fn (Field $field) => $field->isShownFor($values));
         $checked = array_filter($shown, fn (Field $field) => ! isset($held[$field->key]) && ($creating || array_key_exists($field->key, $changes)
-            || array_intersect([...$field->reads(), ...$field->syncOn()], array_keys($changes)) !== []));
+            || array_intersect([...$field->reads(), ...$field->syncOn(), ...$field->uniqueWhere()], array_keys($changes)) !== []));
         // One checked only because it reads a change holds its stored value as the client sees it, not input.
         $reread = $creating ? [] : array_values(array_diff(array_map(fn (Field $field) => $field->key, $checked), array_keys($changes)));
         // A create checks what came, as before: a field the model fills itself isn't required of the user.
@@ -310,24 +351,49 @@ final class Form
         $kept = array_filter($hidden, self::keepsWhenHidden(...));
         $ruled = array_map(fn (array $state) => $state['value'], array_filter($held, fn (array $state) => array_key_exists('value', $state)));
         $nulled = array_fill_keys(array_map(fn (Field $field) => $field->key, array_diff_key($hidden, $kept)), null);
+        $written = [...array_diff_key($changes, array_flip(array_map(fn (Field $field) => $field->key, $kept))), ...$nulled, ...$ruled];
+        $this->checkRules([...$present, ...$written], $creating ? null : $record);
 
-        return [...array_diff_key($changes, array_flip(array_map(fn (Field $field) => $field->key, $kept))), ...$nulled, ...$ruled];
+        return $written;
     }
 
     /**
      * An action's `values`, checked as a create checks a record: the writable fields' values only,
      * so a handler never sees a value the form doesn't declare (mass-assignment guard) or one the
-     * user may not write. A field `visible_when` hides is neither checked nor passed on.
+     * user may not write. A field `visible_when` hides is neither checked nor passed on. `record`: the one a
+     * record action runs on, for the form's own rules (`rule`).
      *
      * @throws ValidationError
      */
-    public function accept(array $values, object $user): array
+    public function accept(array $values, object $user, ?object $record = null): array
     {
         $values = $this->writableIn($values);
         $shown = array_values(array_filter($this->writable(), fn (Field $field) => $field->isShownFor($values)));
         self::check($shown, $values, $values, null, $user);
+        $accepted = array_intersect_key($values, array_flip(array_map(fn (Field $field) => $field->key, $shown)));
+        $this->checkRules($accepted, $record);
 
-        return array_intersect_key($values, array_flip(array_map(fn (Field $field) => $field->key, $shown)));
+        return $accepted;
+    }
+
+    /**
+     * The form's own rules (`rule`) over `values`, once every field passed: their messages by field key.
+     *
+     * @throws ValidationError
+     */
+    private function checkRules(array $values, ?object $record): void
+    {
+        $errors = [];
+        foreach ($this->rules as $rule) {
+            foreach ($rule($values, $record) as $key => $messages) {
+                foreach ((array) $messages as $message) {
+                    $errors[$key][] = Backend::translator()->translate($message, ['attribute' => $this->field($key)?->labelText() ?? $key]);
+                }
+            }
+        }
+        if ($errors) {
+            throw new ValidationError($errors);
+        }
     }
 
     /**
@@ -374,6 +440,19 @@ final class Form
                 continue;
             }
             $message = $field->typeError($data[$field->key], $record, $nullable[$field->key] ?? false);
+            if ($message !== null) {
+                $errors[$field->key] = [$message];
+            }
+        }
+
+        // Unique among the rows sharing other fields' values: only once the value and those fields are valid.
+        foreach ($fields as $field) {
+            $value = $data[$field->key] ?? null;
+            if ($field->uniqueWhere() === [] || isset($errors[$field->key]) || $value === null || $value === ''
+                || array_intersect($field->uniqueWhere(), array_keys($errors)) !== []) {
+                continue;
+            }
+            $message = $field->takenError($value, $values, $record);
             if ($message !== null) {
                 $errors[$field->key] = [$message];
             }

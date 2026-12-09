@@ -270,10 +270,12 @@ final class Api
         $effect = Backend::records()->transaction(function () use ($resource, $user, $id, $action, $input) {
             $record = self::findScoped($resource, $user, $id, lock: true);
             self::expect($resource, $record, trashed: false);
-            self::authorize($resource, $user, $action->getAbility(), $record);
+            // The policy's ability, as on a selection (`Action::apply`): a read-only resource's actions still run.
+            $denial = Backend::access()->denial($user, $action->getAbility(), $record);
+            $denial === null || throw new HttpError(403, $denial);
             $action->isVisibleFor($record) || throw new HttpError(403, Action::UNAVAILABLE);
             self::expectVersion($resource, $record, $input);
-            $values = $action->accept(self::values($input), $user);
+            $values = $action->accept(self::values($input), $user, $record);
             try {
                 return $action->runOn($resource, $user, $record, $values);
             } catch (Throwable $failure) {
@@ -510,7 +512,7 @@ final class Api
             }
         }
 
-        [$data, $more] = $relationship->options($resource::MODEL, $user, $text('search'), $text('value'), $depends, self::optionsPage($request));
+        [$data, $more] = $relationship->options($resource::MODEL, $user, $text('search'), $text('value'), $picker->byColumn($depends), self::optionsPage($request));
 
         return self::optionsList($data, $more);
     }

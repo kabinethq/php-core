@@ -407,6 +407,48 @@ final class ValidationTest extends TestCase
     }
 
     /** `form` accepts `values` (as an action's form) only with `errors`. */
+    public function test_a_form_rule_reads_every_value_once_the_fields_pass(): void
+    {
+        $form = Form::make([TextInput::make('title')->required(), Toggle::make('featured')])
+            ->rule(fn (array $values, ?object $record) => $values['featured'] && ($values['title'] ?? '') === 'x' ? ['title' => 'A featured :attribute needs more.'] : [])
+            ->rule(fn (array $values) => $values['featured'] ? ['featured' => ['Not today.', 'Nor tomorrow.']] : []);
+
+        $this->assertErrors(['title' => ['The Title field is required.']], $form, ['featured' => true]);
+        $this->assertErrors(['title' => ['A featured Title needs more.'], 'featured' => ['Not today.', 'Nor tomorrow.']], $form, ['title' => 'x', 'featured' => true]);
+        $this->assertSame(['title' => 'x', 'featured' => false], $form->accept(['title' => 'x', 'featured' => false], $this->user));
+    }
+
+    public function test_a_form_rule_sees_the_record_with_the_update_on_top(): void
+    {
+        $seen = null;
+        $form = Form::make([TextInput::make('title'), TextInput::make('code')])
+            ->rule(function (array $values, ?object $record) use (&$seen) {
+                $seen = [$values, $record?->id];
+
+                return [];
+            });
+        $record = (object) ['id' => 4, 'title' => 'Old', 'code' => 'A'];
+
+        $form->for($this->user)->validate(['code' => 'B'], $record, $this->user);
+        $this->assertSame([['title' => 'Old', 'code' => 'B'], 4], $seen);
+        $form->for($this->user)->validate(['title' => 'New', 'code' => 'C'], new \stdClass, $this->user);
+        $this->assertSame([['title' => 'New', 'code' => 'C'], null], $seen);
+    }
+
+    public function test_unique_with_where_asks_among_the_rows_sharing_those_values(): void
+    {
+        $this->records->taken = ['code' => ['A1']];
+        $form = Form::make([TextInput::make('type_id'), TextInput::make('code')->unique(where: ['type_id'])]);
+        $record = (object) ['id' => 1, 'type_id' => '3', 'code' => 'A0'];
+
+        $this->expectValidationErrors(['code' => ['The Code has already been taken.']], fn () => $form->validate(['code' => 'A1'], $record, $this->user));
+        $this->assertSame(['type_id' => '3'], $this->records->takenWhere);
+        // Moving the record to another type checks its code there.
+        $this->records->takenWhere = null;
+        $form->validate(['type_id' => '5'], (object) ['id' => 1, 'type_id' => '3', 'code' => 'B'], $this->user);
+        $this->assertSame(['type_id' => '5'], $this->records->takenWhere);
+    }
+
     private function assertErrors(array $errors, Form $form, array $values): void
     {
         $this->expectValidationErrors($errors, fn () => $form->accept($values, $this->user));

@@ -186,6 +186,29 @@ final class Menu
     }
 
     /**
+     * Gives the groups in this one, at any depth, the icon and sort `groups` holds for their key (`Kabinet::group`),
+     * where they have none of their own.
+     *
+     * @internal the panel's (`Kabinet::menuFor`)
+     *
+     * @param  array<string, array{?string, int}>  $groups
+     */
+    public function style(array $groups): void
+    {
+        foreach ($this->items as $item) {
+            if ($item->kind !== 'group') {
+                continue;
+            }
+            if (isset($groups[$item->key])) {
+                [$icon, $sort] = $groups[$item->key];
+                $item->icon ??= $icon;
+                $item->sort ??= $sort;
+            }
+            $item->style($groups);
+        }
+    }
+
+    /**
      * This group's entries `user` may see, lowest first, as the bootstrap's `menu` lists them.
      *
      * @internal the panel's (`Kabinet::menuFor`)

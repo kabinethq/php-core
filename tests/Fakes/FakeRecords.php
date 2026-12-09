@@ -20,6 +20,9 @@ final class FakeRecords implements Records
     /** @var array<string, list<mixed>> values another row already holds, by column (`taken`) */
     public array $taken = [];
 
+    /** @var array<string, mixed>|null the `where` the last `taken` was asked with */
+    public ?array $takenWhere = null;
+
     public function make(string $model): object
     {
         return new stdClass;
@@ -77,8 +80,10 @@ final class FakeRecords implements Records
         return in_array($column, $this->integers, true);
     }
 
-    public function taken(string $model, string $column, mixed $value, ?object $except): bool
+    public function taken(string $model, string $column, mixed $value, ?object $except, array $where = []): bool
     {
+        $this->takenWhere = $where;
+
         return in_array($value, $this->taken[$column] ?? [], true);
     }
 

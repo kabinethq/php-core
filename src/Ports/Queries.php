@@ -34,7 +34,14 @@ interface Queries
      */
     public function search(object $query, string $term, array $columns, Closure $scope): void;
 
-    public function orderBy(object $query, string $column, bool $descending = false): void;
+    /**
+     * A dotted column (`topic.title`) is a to-one related record's: as a subquery per row over the related
+     * records `scope` allows, so one the user may not see sorts as null, as its cell shows; nulls where the
+     * database puts them.
+     *
+     * @param  null|Closure(object): object  $scope  narrows the related model's query
+     */
+    public function orderBy(object $query, string $column, bool $descending = false, ?Closure $scope = null): void;
 
     public function orderByKey(object $query): void;
 

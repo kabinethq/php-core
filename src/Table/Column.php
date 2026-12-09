@@ -8,6 +8,7 @@ use Kabinet\CustomComponent;
 use Kabinet\Label;
 use Kabinet\Presentation;
 use Kabinet\Relationship;
+use Kabinet\Scope;
 use Kabinet\Visibility;
 
 /**
@@ -95,11 +96,11 @@ abstract class Column
         return $this->sortBy !== null;
     }
 
-    /** Orders `query` by it; the direction reaches the query only as one of the two words. */
-    public function sort(object $query, bool $descending): void
+    /** Orders `query` by it for `user`; the direction reaches the query only as one of the two words. */
+    public function sort(object $query, bool $descending, object $user): void
     {
         if ($this->sortBy === null) {
-            Backend::queries()->orderBy($query, $this->key, $descending);
+            Backend::queries()->orderBy($query, $this->key, $descending, fn (object $related) => Scope::related($user, $related));
         } else {
             ($this->sortBy)($query, $descending ? 'desc' : 'asc');
         }
@@ -123,7 +124,8 @@ abstract class Column
      * The relationship a dotted key reads through, such as `category` for `category.name`, or the
      * reference `to` names.
      *
-     * Searchable through the related model's scope; ponytail: not sortable yet, as in Rust: that needs a join.
+     * Searchable through the related model's scope, and sortable through a to-one relation: by the related value,
+     * a subquery per row (`Queries::orderBy`).
      */
     public function relationship(): ?Relationship
     {

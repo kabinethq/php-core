@@ -4,6 +4,7 @@ namespace Kabinet\Tests;
 
 use Kabinet\Menu;
 use Kabinet\Kabinet;
+use Kabinet\Tests\Fixtures\Attachments;
 use Kabinet\Tests\Fixtures\Customers;
 use Kabinet\Tests\Fixtures\Dashboard;
 use Kabinet\Tests\Fixtures\Invoices;
@@ -209,5 +210,24 @@ final class MenuTest extends TestCase
         $kabinet = (new Kabinet)->resource(Invoices::class);
 
         $this->assertSame([['label' => 'Продажі', 'items' => [['label' => 'Рахунки', 'resource' => 'invoices']]]], $kabinet->menuFor($this->admin));
+    }
+
+    public function test_a_resource_without_a_menu_entry_stays_registered(): void
+    {
+        $kabinet = $this->kabinet()->resource(Attachments::class);
+
+        $this->assertNotContains('Attachments', array_column($kabinet->menuFor($this->admin), 'label'));
+        $this->assertSame('attachments', $kabinet->get('attachments', $this->admin)::NAME);
+    }
+
+    public function test_a_group_takes_the_panel_s_icon_and_sort_unless_it_has_its_own(): void
+    {
+        $kabinet = $this->kabinet()->group('Sales', icon: 'store', sort: 5)->group('Nowhere', icon: 'x');
+        $menu = $kabinet->menuFor($this->admin);
+
+        $this->assertSame(['Dashboard', 'Secrets', 'Sales'], array_column($menu, 'label'));
+        $this->assertSame('store', $menu[2]['icon']);
+        $own = $kabinet->extendMenu(fn (Menu $menu) => $menu->in('Sales')->icon('coins')->sort(-1))->menuFor($this->admin);
+        $this->assertSame(['Sales', 'coins'], [$own[0]['label'], $own[0]['icon']]);
     }
 }

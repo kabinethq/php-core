@@ -50,6 +50,18 @@ abstract class Resource
     /** Its place in the menu among its siblings: lower first, equal ones in registration order. */
     public const SORT = 0;
 
+    /**
+     * `false`: no menu entry made from the resources (`Kabinet::menuFor`), such as for records only a relation manager
+     * lists. It stays registered: its pages and endpoints answer as before.
+     */
+    public const MENU = true;
+
+    /**
+     * `true`: nobody creates or updates its records, whatever the policy says (`allows`): no create or edit
+     * form, and those endpoints answer 403. Viewing, deleting and actions still go by the policy.
+     */
+    public const READONLY = false;
+
     /** The menu's label: `LABEL` unless overridden, as to translate it (a constant can't call `trans()`). */
     public static function label(): string
     {
@@ -104,7 +116,7 @@ abstract class Resource
 
         return $this->extension === null || $this->extension->wasPlaced('fields')
             ? $form
-            : Form::make([...$form->fields(), ...$this->extension->take('fields')]);
+            : $form->with($this->extension->take('fields'));
     }
 
     /** The table with what modules add: where `table` put them (`extensionColumns`, `extensionFilters`), else last. */
@@ -181,17 +193,26 @@ abstract class Resource
      */
     public function allows(object $user, string $ability, ?object $record = null): bool
     {
-        return Backend::access()->allows($user, $ability, $record !== null && $this->hasModel() ? $record : $this->subject());
+        return ! $this->refuses($ability) && Backend::access()->allows($user, $ability, $record !== null && $this->hasModel() ? $record : $this->subject());
     }
 
     /** Null when `user` may do `ability` on `record`; otherwise the policy's reason, or `Forbidden`. */
     public function denial(object $user, string $ability, object $record): ?string
     {
+        if ($this->refuses($ability)) {
+            return 'Forbidden';
+        }
         if ($this->hasModel()) {
             return Backend::access()->denial($user, $ability, $record);
         }
 
         return $this->allows($user, $ability) ? null : 'Forbidden';
+    }
+
+    /** Whether the resource itself refuses `ability`, whoever asks: a read-only one (`READONLY`) creates and updates nothing. */
+    private function refuses(string $ability): bool
+    {
+        return static::READONLY && in_array($ability, ['create', 'update'], true);
     }
 
     /** Whether `user` may create records: the source writes and the policy allows it. */

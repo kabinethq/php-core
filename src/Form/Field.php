@@ -6,6 +6,7 @@ use Closure;
 use InvalidArgumentException;
 use Kabinet\Backend;
 use Kabinet\CustomComponent;
+use Kabinet\Dependencies;
 use Kabinet\Label;
 use Kabinet\Relationship;
 use Kabinet\Validation\Rule;
@@ -37,11 +38,17 @@ abstract class Field
     /** The model whose column it is, for a form of no model. */
     private ?string $uniqueIn = null;
 
+    /** @var list<string> `unique`'s `where` */
+    private array $uniqueWhere = [];
+
     /** @var (Closure(object): bool)|null */
     private ?Closure $readonly = null;
 
     /** @var (Closure(array, object): array)|null */
     private ?Closure $sync = null;
+
+    /** @var array<string, string> the parents' form keys => the related column each narrows by (`dependsOn`) */
+    private array $dependsOn = [];
 
     final public function __construct(public readonly string $key) {}
 
@@ -54,6 +61,12 @@ abstract class Field
     public function label(string $label): static
     {
         return $this->prop('label', $label);
+    }
+
+    /** A hint shown under the field (`props.helper_text`), such as what format a file must be in: kept out of the label. */
+    public function helperText(string $text): static
+    {
+        return $this->prop('helper_text', $text);
     }
 
     /** Must be present and not blank, on create and whenever an update sends it. */
@@ -82,14 +95,40 @@ abstract class Field
 
     /**
      * No other record may have this value. Server-only: not in the schema. `model` names whose column
-     * it is for a form of no model, such as an action's that creates a record.
+     * it is for a form of no model, such as an action's that creates a record. `where` names other fields
+     * of the form: the value is unique among the rows that share their values, such as a code unique
+     * within its classifier (`unique(where: ['type_id'])`), as the record holds them after the write.
+     *
+     * @param  list<string>  $where
      */
-    public function unique(?string $model = null): static
+    public function unique(?string $model = null, array $where = []): static
     {
         $this->unique = true;
         $this->uniqueIn = $model;
+        $this->uniqueWhere = $where;
 
         return $this;
+    }
+
+    /** @return list<string> the fields whose values `unique` is among (`where`) */
+    public function uniqueWhere(): array
+    {
+        return $this->uniqueWhere;
+    }
+
+    /**
+     * `unique` with `where`, which reads other fields: the message when another row holding the same values of
+     * them in the form's `values` has `value`, or null.
+     */
+    public function takenError(mixed $value, array $values, ?object $record): ?string
+    {
+        $model = $this->uniqueIn ?? ($record ? $record::class : null);
+        $where = array_combine($this->uniqueWhere, array_map(fn (string $key) => $values[$key] ?? null, $this->uniqueWhere));
+        if ($model === null || ! Backend::records()->taken($model, $this->key, $value, $record, $where)) {
+            return null;
+        }
+
+        return Backend::translator()->translate('The :attribute has already been taken.', ['attribute' => $this->labelText()]);
     }
 
     /**
@@ -188,16 +227,25 @@ abstract class Field
 
     /**
      * The fields whose values narrow this one's options (`props.depends_on`): the client sends them as
-     * `depends[...]`, and a save checks the value against the options they allow.
+     * `depends[...]`, and a save checks the value against the options they allow. A relationship's options
+     * are narrowed by the related column of the same name, or of the name a key maps to:
+     * `['to_type_id' => 'type_id']` narrows by `type_id`.
      *
-     * @param  list<string>  $keys
+     * @param  array<int|string, string>  $keys  form keys, or form key => related column
      */
     public function dependsOn(array $keys): static
     {
+        $this->dependsOn = Dependencies::columns($keys);
         // The protocol has no empty `depends_on`: none is no prop.
         unset($this->props['depends_on']);
 
-        return $keys === [] ? $this : $this->prop('depends_on', $keys);
+        return $keys === [] ? $this : $this->prop('depends_on', array_keys($this->dependsOn));
+    }
+
+    /** The parents' values `depends` (`Dependencies::of`) by the related column each narrows. */
+    public function byColumn(array $depends): array
+    {
+        return Dependencies::byColumn($depends, $this->dependsOn);
     }
 
     /** @return list<string> */
@@ -281,7 +329,8 @@ abstract class Field
     {
         $rules = $required && ! $this->required ? [Rule::required(), ...$this->rules] : $this->rules;
         $model = $this->uniqueIn ?? ($record ? $record::class : null);
-        if ($this->unique && $model !== null) {
+        // With `where` it reads other fields' values: the form checks it (`takenError`).
+        if ($this->unique && $model !== null && $this->uniqueWhere === []) {
             $rules[] = Rule::of(fn (mixed $value) => Backend::records()->taken($model, $this->key, $value, $record) ? 'The :attribute has already been taken.' : null);
         }
 

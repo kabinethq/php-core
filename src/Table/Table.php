@@ -231,7 +231,7 @@ final class Table
                 $errors['search'] = "This table can't be searched.";
             } else {
                 // A related column through the related scope of `user`, or the record whose key is the term exactly.
-                $queries->search($query, $list->search, $columns, fn (object $related) => Scope::of($user, $related));
+                $queries->search($query, $list->search, $columns, fn (object $related) => Scope::related($user, $related));
             }
         }
 
@@ -261,7 +261,7 @@ final class Table
             $key = $descending ? substr($sort, 1) : $sort;
             $column = $this->column($key);
             if ($column?->isSortable()) {
-                $column->sort($query, $descending);
+                $column->sort($query, $descending, $user);
             } else {
                 $errors['sort'] = "Can't sort by `$key`.";
             }

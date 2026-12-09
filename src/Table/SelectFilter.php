@@ -3,6 +3,7 @@
 namespace Kabinet\Table;
 
 use BackedEnum;
+use Closure;
 use InvalidArgumentException;
 use Kabinet\Backend;
 use Kabinet\HasLabel;
@@ -33,6 +34,19 @@ class SelectFilter extends Filter
     public function relationship(string $relationship, string $title): static
     {
         $this->relationship = new Relationship($relationship, $title);
+
+        return $this;
+    }
+
+    /**
+     * Narrows the options past the related model's policy, as a relationship field's (`RelationshipSelect::scope`).
+     * Call it after `relationship`.
+     *
+     * @param  Closure(object, object): object  $scope
+     */
+    public function scope(Closure $scope): static
+    {
+        ($this->relationship ?? throw new LogicException("Filter `{$this->key}`: `scope` narrows a `relationship`; call that first."))->scope($scope);
 
         return $this;
     }
@@ -92,7 +106,7 @@ class SelectFilter extends Filter
     /** Another team's record exists, but isn't an option: same message as a made-up one. */
     private function related(object $query, mixed $value, object $user, array $depends): string
     {
-        $record = $this->relationship->find(Backend::queries()->model($query), $user, $value, $depends);
+        $record = $this->relationship->find(Backend::queries()->model($query), $user, $value, $this->byColumn($depends));
 
         return $record === null ? throw new InvalidArgumentException('Not one of the options.') : Backend::records()->key($record);
     }

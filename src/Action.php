@@ -46,6 +46,9 @@ final class Action
     /** @var list<Field> */
     private array $form = [];
 
+    /** @var list<Closure(array, ?object): array> the form's checks over several fields (`rule`) */
+    private array $rules = [];
+
     /** @var (Closure(object): bool)|null */
     private ?Closure $authorize = null;
 
@@ -239,6 +242,14 @@ final class Action
         return $this;
     }
 
+    /** A check over several of the form's fields, as a record form's (`Form::rule`); the record is the one it runs on, or null. */
+    public function rule(Closure $rule): self
+    {
+        $this->rules[] = $rule;
+
+        return $this;
+    }
+
     public function schema(string $resource, object $user): array
     {
         $schema = ['name' => $this->name, 'label' => $this->label, 'target' => $this->target];
@@ -274,10 +285,10 @@ final class Action
         return $values;
     }
 
-    /** The form's values the user may write, validated: see `Form::accept`. */
-    public function accept(array $values, object $user): array
+    /** The form's values the user may write, validated: see `Form::accept`. `record`: the one a record action runs on. */
+    public function accept(array $values, object $user, ?object $record = null): array
     {
-        return $this->form($user)->accept($values, $user);
+        return $this->form($user)->accept($values, $user, $record);
     }
 
     /**
@@ -395,6 +406,6 @@ final class Action
     /** The form as `user` gets it: the same `visible` / `readonly` rules as a record's form. */
     private function form(object $user): Form
     {
-        return Form::make($this->form)->for($user);
+        return array_reduce($this->rules, fn (Form $form, Closure $rule) => $form->rule($rule), Form::make($this->form))->for($user);
     }
 }

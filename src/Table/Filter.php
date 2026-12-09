@@ -5,6 +5,7 @@ namespace Kabinet\Table;
 use Closure;
 use InvalidArgumentException;
 use Kabinet\Backend;
+use Kabinet\Dependencies;
 use LogicException;
 use Kabinet\Label;
 use Kabinet\Protocol;
@@ -17,7 +18,7 @@ abstract class Filter
 
     private ?string $label = null;
 
-    /** @var list<string> */
+    /** @var array<string, string> the parent filters' keys => the related column each narrows by (`dependsOn`) */
     private array $dependsOn = [];
 
     /** @var (Closure(object, mixed): void)|null */
@@ -40,15 +41,23 @@ abstract class Filter
 
     /**
      * The other filters whose values narrow this one's options (`props.depends_on`): a list request
-     * checks this filter's value against the options their values in the same request allow.
+     * checks this filter's value against the options their values in the same request allow. A
+     * relationship's options are narrowed by the related column of the same name, or of the name a key
+     * maps to, as a field's (`Field::dependsOn`).
      *
-     * @param  list<string>  $keys
+     * @param  array<int|string, string>  $keys  filter keys, or filter key => related column
      */
     public function dependsOn(array $keys): static
     {
-        $this->dependsOn = $keys;
+        $this->dependsOn = Dependencies::columns($keys);
 
         return $this;
+    }
+
+    /** The parent filters' values `depends` (`Dependencies::of`) by the related column each narrows. */
+    public function byColumn(array $depends): array
+    {
+        return Dependencies::byColumn($depends, $this->dependsOn);
     }
 
     /**
@@ -79,7 +88,7 @@ abstract class Filter
     /** @return list<string> */
     public function dependencies(): array
     {
-        return $this->dependsOn;
+        return array_keys($this->dependsOn);
     }
 
     /** The startup check of what only the filter knows; `where` names its table in the message. */
@@ -88,7 +97,7 @@ abstract class Filter
     /** `resource` locates endpoints the filter's props point at, such as its options. */
     public function schema(string $resource): array
     {
-        $props = array_filter(['label' => $this->label, 'depends_on' => $this->dependsOn]);
+        $props = array_filter(['label' => $this->label, 'depends_on' => $this->dependencies()]);
 
         return ['key' => $this->key, 'component' => Protocol::name($this), ...($props ? ['props' => $props] : [])];
     }

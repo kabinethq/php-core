@@ -32,6 +32,40 @@ final class Dependencies
     }
 
     /**
+     * `dependsOn`'s keys as form key => related column: a listed key narrows by the column of its own
+     * name, a mapped one by the column it maps to (`['a', 'to_type_id' => 'type_id']`).
+     *
+     * @param  array<int|string, string>  $keys
+     * @return array<string, string>
+     */
+    public static function columns(array $keys): array
+    {
+        $columns = [];
+        foreach ($keys as $key => $column) {
+            $columns[is_int($key) ? $column : $key] = $column;
+        }
+
+        return $columns;
+    }
+
+    /**
+     * The parents' values `depends` (`of`) keyed by the related column each narrows (`columns`).
+     *
+     * @param  array<string, string>  $depends
+     * @param  array<string, string>  $columns
+     * @return array<string, string>
+     */
+    public static function byColumn(array $depends, array $columns): array
+    {
+        $byColumn = [];
+        foreach ($depends as $key => $value) {
+            $byColumn[$columns[$key] ?? $key] = $value;
+        }
+
+        return $byColumn;
+    }
+
+    /**
      * Fails unless every reference in `graph` names one of its keys and no chain of references comes
      * back to where it started.
      *
