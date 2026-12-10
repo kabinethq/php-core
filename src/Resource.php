@@ -349,6 +349,14 @@ abstract class Resource
         return $values;
     }
 
+    /** `values`, with a model's form fields of its to-one related records (`relation.column`) too. */
+    public function attributes(object $record): array
+    {
+        $values = $this->values($record);
+
+        return $this->hasModel() ? [...$values, ...$this->extendedForm()->relatedValues($record)] : $values;
+    }
+
     /** @var list<string>|null the keys of fields and columns inside a JSON column (`options->sip`), once per resource */
     private ?array $jsonKeys = null;
 
@@ -605,7 +613,7 @@ abstract class Resource
     /** The record as `RecordChanged` carries it: every form field, whoever's change it was. */
     public function snapshot(object $record): array
     {
-        return $this->extendedForm()->valuesOf($this->values($record));
+        return $this->extendedForm()->valuesOf($this->attributes($record));
     }
 
     /** An update or action that changed none of the form's fields isn't a change. */

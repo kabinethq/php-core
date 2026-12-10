@@ -136,16 +136,77 @@ final class Form
      */
     public function withoutLinks(array $values): array
     {
-        $links = array_intersect_key($values, array_flip(array_map(fn (Field $field) => $field->key, $this->multiples())));
+        $keys = [...array_map(fn (Field $field) => $field->key, $this->multiples()), ...array_keys(self::related($this->fields))];
+        $links = array_intersect_key($values, array_flip($keys));
 
         return [array_diff_key($values, $links), $links];
     }
 
-    /** Syncs saved `record`'s many-to-many fields to `links` (`withoutLinks`). */
+    /**
+     * Syncs saved `record`'s many-to-many fields to `links` (`withoutLinks`), and writes its `relation.column`
+     * fields into its to-one related record, made when it has none.
+     */
     public function link(object $record, array $links, object $user): void
     {
-        foreach ($links as $key => $keys) {
-            $this->relationship($key)->getRelationship()->sync($record, $keys, $user);
+        $related = self::related($this->fields);
+        $columns = [];
+        foreach ($links as $key => $value) {
+            if (isset($related[$key])) {
+                [$relation, $column] = $related[$key];
+                $columns[$relation][$column] = $value;
+            } else {
+                $this->relationship($key)->getRelationship()->sync($record, $value, $user);
+            }
+        }
+        foreach ($columns as $relation => $values) {
+            $one = Backend::relations()->one($record, $relation);
+            Backend::records()->fill($one, $values);
+            Backend::records()->save($one);
+        }
+    }
+
+    /**
+     * The `relation.column` fields: a column of the record's to-one related record (`Relations::ownsOne`).
+     *
+     * @param  list<Field>  $fields
+     * @return array<string, array{string, string}> key => [relation, column]
+     */
+    private static function related(array $fields): array
+    {
+        $related = [];
+        foreach ($fields as $field) {
+            if (str_contains($field->key, '.')) {
+                $related[$field->key] = explode('.', $field->key, 2);
+            }
+        }
+
+        return $related;
+    }
+
+    /** `record`'s values of its `relation.column` fields; a related record not made yet reads as empty. */
+    public function relatedValues(object $record): array
+    {
+        return self::relatedOf($record, $this->fields);
+    }
+
+    /** @param  list<Field>  $fields */
+    private static function relatedOf(object $record, array $fields): array
+    {
+        $values = [];
+        foreach (self::related($fields) as $key => [$relation, $column]) {
+            $values[$key] = Backend::records()->values(Backend::relations()->one($record, $relation))[$column] ?? null;
+        }
+
+        return $values;
+    }
+
+    /** Each `relation.column` field names a to-one relation `model` owns (has-one, morph-one), one level deep. */
+    public function validateRelated(string $where, string $model): void
+    {
+        foreach (self::related($this->fields) as $key => [$relation, $column]) {
+            if (str_contains($column, '.') || ! Backend::relations()->ownsOne($model, $relation)) {
+                throw new LogicException("{$where} field `{$key}`: `{$relation}` must be a has-one or morph-one relation of the model, one level deep.");
+            }
         }
     }
 
@@ -407,9 +468,9 @@ final class Form
         $records = Backend::records();
         // A field of no column (an action's) may be left empty: `required` is what asks for a value.
         $nullable = $record ? $records->nullable($record) : array_fill_keys(array_map(fn (Field $field) => $field->key, $fields), true);
-        // A key inside a JSON column (`options->sip`) holds null as JSON does.
+        // A key inside a JSON column (`options->sip`) holds null as JSON does; a related record's column is its model's.
         foreach ($fields as $field) {
-            str_contains($field->key, '->') && $nullable[$field->key] = true;
+            (str_contains($field->key, '->') || str_contains($field->key, '.')) && $nullable[$field->key] = true;
         }
         $own = fn (Field $field) => ! in_array($field->key, $reread, true);
 
@@ -503,7 +564,7 @@ final class Form
      */
     private static function present(object $record, array $fields): array
     {
-        return self::presentValues(Backend::records()->values($record), $fields);
+        return self::presentValues([...Backend::records()->values($record), ...self::relatedOf($record, $fields)], $fields);
     }
 
     /** @param  list<Field>  $fields */

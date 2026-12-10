@@ -10,7 +10,7 @@
         "symfony/html-sanitizer": "^6.4 || ^7.0"
     },
     "conflict": {
-        "kabinet/laravel": "<0.2.10"
+        "kabinet/laravel": "<0.2.13"
     },
     "require-dev": {
         "phpunit/phpunit": "^12.5"

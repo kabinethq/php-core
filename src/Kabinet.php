@@ -455,6 +455,7 @@ final class Kabinet
         foreach ($this->resources as $name => $resource) {
             $resource->extendedForm()->validateDependencies("Resource `{$name}` form");
             self::validateMultiples($name, $resource);
+            $resource->hasModel() && $resource->extendedForm()->validateRelated("Resource `{$name}` form", $resource::MODEL);
             self::validateRelatedSorts($name, $resource);
             $resource->extendedTable()->validate("Resource `{$name}` table", $resource->extendedForm(), $resource->hasModel());
             $resource->hasModel() || self::validateCustom("Resource `{$name}`", $resource);

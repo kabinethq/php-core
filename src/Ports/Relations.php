@@ -19,6 +19,12 @@ interface Relations
      */
     public function many(string $model, string $relation): ?array;
 
+    /** Whether `relation` of `model` is a to-one record the model's record owns: has-one or morph-one (Doctrine: an inverse one-to-one). */
+    public function ownsOne(string $model, string $relation): bool;
+
+    /** `parent`'s record in `relation` (`ownsOne`), or a new one tied to it, not yet saved. */
+    public function one(object $parent, string $relation): object;
+
     /** Narrows `query` (of the related model) to `parent`'s related records. */
     public function within(object $query, object $parent, string $relation): object;
 

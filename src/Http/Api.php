@@ -694,7 +694,7 @@ final class Api
         $form = $resource->extendedForm()->for($user);
         $links = $resource->hasModel() ? $form->links($record, $user) : [];
 
-        return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), 'values' => [...$form->valuesOf($resource->values($record)), ...$links]]);
+        return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), 'values' => [...$form->valuesOf($resource->attributes($record)), ...$links]]);
     }
 
     /**

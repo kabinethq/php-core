@@ -2,6 +2,7 @@
 
 namespace Kabinet\Table;
 
+use Closure;
 use InvalidArgumentException;
 use Kabinet\Backend;
 use Kabinet\Dependencies;
@@ -35,6 +36,12 @@ final class Table
     private bool $paginated = true;
 
     private bool $searchable = true;
+
+    /** @var (Closure(object, string): void)|null */
+    private ?Closure $search = null;
+
+    /** @var (Closure(object, array<string, mixed>): void)|null */
+    private ?Closure $query = null;
 
     /** Null: as the panel says (`Backend::filtersDropdown`). */
     private ?bool $filtersDropdown = null;
@@ -127,6 +134,33 @@ final class Table
     public function searchable(bool $searchable = true): self
     {
         $this->searchable = $searchable;
+
+        return $this;
+    }
+
+    /**
+     * The search by the app's own query instead of `LIKE` over the searchable columns, such as an exact match on an
+     * indexed column picked by what the term looks like. It narrows a model's query (in its own group), and
+     * makes the table searchable without searchable columns.
+     *
+     * @param  Closure(object, string): void  $search  the query and the term
+     */
+    public function search(Closure $search): self
+    {
+        $this->search = $search;
+
+        return $this;
+    }
+
+    /**
+     * Changes the list's query after its search and filters, given the filter values (the defaults filled in, as
+     * the client sends them): eager loads a computed column reads, narrowed by a filter, without N+1.
+     *
+     * @param  Closure(object, array<string, mixed>): void  $query
+     */
+    public function query(Closure $query): self
+    {
+        $this->query = $query;
 
         return $this;
     }
@@ -270,7 +304,9 @@ final class Table
         $queries = Backend::queries();
         $errors = [];
 
-        if ($list->search !== null) {
+        if ($list->search !== null && $this->search !== null) {
+            $queries->group($query, fn (object $group) => ($this->search)($group, $list->search));
+        } elseif ($list->search !== null) {
             $columns = array_map(fn (Column $column) => $column->key, $this->searchColumns());
             if ($columns === []) {
                 $errors['search'] = "This table can't be searched.";
@@ -317,6 +353,9 @@ final class Table
 
         foreach ($this->columns as $column) {
             $column->relationship()?->eagerLoad($query, $user);
+        }
+        if ($this->query !== null) {
+            ($this->query)($query, $values);
         }
 
         if ($errors) {
@@ -529,7 +568,7 @@ final class Table
     /** Whether the list searches: some column is searchable. Pickers search it even without a search box. */
     public function isSearchable(): bool
     {
-        return $this->searchColumns() !== [];
+        return $this->search !== null || $this->searchColumns() !== [];
     }
 
     /** Whether the table shows a search box and its resource gives global search hits. */
