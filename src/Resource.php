@@ -91,6 +91,9 @@ abstract class Resource
     /** How create and edit open: `page`, `modal` or `drawer`. The resource picks, users don't switch. */
     public const FORM_MODE = 'page';
 
+    /** How the view page opens, when not as `FORM_MODE` (null): a page whose "Edit" opens a drawer over it, say. */
+    public const VIEW_MODE = null;
+
     /** The create and edit form. None by default: a resource whose source doesn't write needs none. */
     public function form(): Form
     {
@@ -358,9 +361,10 @@ abstract class Resource
     /** `values`, with a model's form fields of its to-one related records (`relation.column`) too. */
     public function attributes(object $record): array
     {
-        $values = $this->values($record);
+        $form = $this->extendedForm();
+        $values = $this->hasModel() ? [...$this->values($record), ...$form->relatedValues($record)] : $this->values($record);
 
-        return $this->hasModel() ? [...$values, ...$this->extendedForm()->relatedValues($record)] : $values;
+        return [...$values, ...$form->valuesBy($record)];
     }
 
     /** @var list<string>|null the keys of fields and columns inside a JSON column (`options->sip`), once per resource */

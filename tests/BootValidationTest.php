@@ -76,6 +76,26 @@ final class BootValidationTest extends TestCase
         (new Kabinet)->resource($popup::class);
     }
 
+    public function test_a_resource_view_mode_is_page_modal_or_drawer(): void
+    {
+        $popup = new class extends Resource
+        {
+            public const NAME = 'popup';
+
+            public const VIEW_MODE = 'popup';
+
+            public function table(): Table
+            {
+                return Table::make();
+            }
+        };
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('VIEW_MODE `popup` is not `page`, `modal` or `drawer`.');
+
+        (new Kabinet)->resource($popup::class);
+    }
+
     public function test_a_page_needs_a_name(): void
     {
         $nameless = new class extends Page

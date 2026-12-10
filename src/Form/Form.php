@@ -189,6 +189,23 @@ final class Form
         return self::relatedOf($record, $this->fields);
     }
 
+    /** `record`'s values of its fields that read them by `Field::value`. */
+    public function valuesBy(object $record): array
+    {
+        return self::valuesByOf($record, $this->fields);
+    }
+
+    /** @param  list<Field>  $fields */
+    private static function valuesByOf(object $record, array $fields): array
+    {
+        $values = [];
+        foreach ($fields as $field) {
+            $values += $field->valueOf($record);
+        }
+
+        return $values;
+    }
+
     /** @param  list<Field>  $fields */
     private static function relatedOf(object $record, array $fields): array
     {
@@ -564,7 +581,7 @@ final class Form
      */
     private static function present(object $record, array $fields): array
     {
-        return self::presentValues([...Backend::records()->values($record), ...self::relatedOf($record, $fields)], $fields);
+        return self::presentValues([...Backend::records()->values($record), ...self::relatedOf($record, $fields), ...self::valuesByOf($record, $fields)], $fields);
     }
 
     /** @param  list<Field>  $fields */

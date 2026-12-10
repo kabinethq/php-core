@@ -45,7 +45,8 @@ final class Block
      * makes it a relation manager: the filter that gets the page record's key. `id` names the table for
      * other blocks of the page; `master` (from `Block::master`) makes it a detail of another table.
      * `formMode` (`page`, `modal` or `drawer`): how a record opened from this table shows, over the
-     * resource's `FORM_MODE` — say, a relation manager opening drawers where the list opens pages.
+     * resource's `FORM_MODE` — say, a relation manager opening drawers where the list opens pages. `viewMode`:
+     * how a record's view page opened from it shows, over `formMode`.
      */
     public static function table(
         string $resource,
@@ -55,11 +56,12 @@ final class Block
         ?string $id = null,
         ?array $master = null,
         ?string $formMode = null,
+        ?string $viewMode = null,
     ): array {
         return self::omitNull([
             'type' => 'table', 'id' => $id, 'resource' => $resource, 'master' => $master,
             'filters' => $filters, 'actions' => $actions, 'record_filter' => $recordFilter,
-            'form_mode' => $formMode,
+            'form_mode' => $formMode, 'view_mode' => $viewMode,
         ]);
     }
 
@@ -68,9 +70,9 @@ final class Block
      * has-many (or morph-many), or many-to-many with attach and detach. Only on a resource's view and
      * edit pages; the relation's model is `resource`'s.
      */
-    public static function relation(string $relation, string $resource, ?array $filters = null, ?array $actions = null, ?string $formMode = null): array
+    public static function relation(string $relation, string $resource, ?array $filters = null, ?array $actions = null, ?string $formMode = null, ?string $viewMode = null): array
     {
-        return [...self::table($resource, $filters, $actions, formMode: $formMode), 'relation' => ['name' => $relation]];
+        return [...self::table($resource, $filters, $actions, formMode: $formMode, viewMode: $viewMode), 'relation' => ['name' => $relation]];
     }
 
     /** A detail's link: the key of the row selected in table `block` goes into its `filter[filter]`. */

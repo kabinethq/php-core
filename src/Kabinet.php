@@ -140,6 +140,9 @@ final class Kabinet
         if (! in_array($resource::FORM_MODE, ['page', 'modal', 'drawer'], true)) {
             throw new LogicException("Resource `{$resource}`: FORM_MODE `".$resource::FORM_MODE.'` is not `page`, `modal` or `drawer`.');
         }
+        if (! in_array($resource::VIEW_MODE, [null, 'page', 'modal', 'drawer'], true)) {
+            throw new LogicException("Resource `{$resource}`: VIEW_MODE `".$resource::VIEW_MODE.'` is not `page`, `modal` or `drawer`.');
+        }
         $this->resources[$resource::NAME] = $registered = new $resource;
         $resource::MODEL === '' || Scope::show($resource::MODEL);
         $registered->extendWith($this->extensionOf($resource));
@@ -675,6 +678,9 @@ final class Kabinet
         }
         if (isset($block['form_mode']) && ! in_array($block['form_mode'], ['page', 'modal', 'drawer'], true)) {
             $fail("form mode `{$block['form_mode']}` is not `page`, `modal` or `drawer`");
+        }
+        if (isset($block['view_mode']) && ! in_array($block['view_mode'], ['page', 'modal', 'drawer'], true)) {
+            $fail("view mode `{$block['view_mode']}` is not `page`, `modal` or `drawer`");
         }
         if ($block['type'] === 'infolist' && $resource->infolist() === null) {
             $fail("resource `{$block['resource']}` has no infolist");

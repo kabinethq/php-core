@@ -53,6 +53,9 @@ abstract class Field
     /** @var (Closure(?object): mixed)|null */
     private ?Closure $whenHidden = null;
 
+    /** @var (Closure(object): mixed)|null */
+    private ?Closure $valueOf = null;
+
     final public function __construct(public readonly string $key) {}
 
     /** Labelled from its key until `label()` says otherwise (`Label::from`). */
@@ -209,6 +212,26 @@ abstract class Field
     public function synced(array $values, object $user): array
     {
         return ($this->sync)($values, $user);
+    }
+
+    /**
+     * Reads the field's value from `value` (it takes the record) instead of the record's column, such as
+     * `CheckboxList::make('tag_ids')->value(fn (Client $client) => $client->tags()->pluck('id')->all())`.
+     * Only the read: a save still hands the value to the record under the field's key (a model's mutator).
+     *
+     * @param  Closure(object): mixed  $value
+     */
+    public function value(Closure $value): static
+    {
+        $this->valueOf = $value;
+
+        return $this;
+    }
+
+    /** The field's value read by `value`, keyed by the field's key, or nothing when it has none. */
+    public function valueOf(object $record): array
+    {
+        return $this->valueOf === null ? [] : [$this->key => ($this->valueOf)($record)];
     }
 
     /**
