@@ -42,7 +42,7 @@ final class FakeFiles implements Files
         throw new BadMethodCallException(__METHOD__);
     }
 
-    public function take(string $id): string
+    public function take(string $id, ?string $directory = null): string
     {
         throw new BadMethodCallException(__METHOD__);
     }

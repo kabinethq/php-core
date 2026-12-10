@@ -104,7 +104,7 @@ final class Api
             ...($infolist === null ? [] : ['infolist' => $infolist->schema()]),
             'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
             'form_mode' => $resource::FORM_MODE,
-            'pages' => array_map(fn (array $blocks) => $this->kabinet->layout($blocks, $user, $resource), $resource->pages()),
+            'pages' => array_map(fn (array $blocks) => $this->kabinet->layout($blocks, $user, $resource), $resource->extendedPages()),
             ...$this->kabinet->schemaExtras($resource, $user),
         ]);
     }

@@ -21,9 +21,23 @@ class ImageUpload extends FileUpload
         'image/webp' => '/^RIFF.{4}WEBP/s',
     ];
 
+    /** @var array{?int, ?int, int|float|null} the largest width and height, in pixels, and width / height */
+    private array $dimensions = [null, null, null];
+
     public static function make(string $key): static
     {
         return parent::make($key)->accept(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
+    }
+
+    /**
+     * The image's size, checked on upload: at most `maxWidth` × `maxHeight` pixels, and `ratio` its width
+     * over its height (`1`: a square, `16 / 9`). Null: any.
+     */
+    public function dimensions(?int $maxWidth = null, ?int $maxHeight = null, int|float|null $ratio = null): static
+    {
+        $this->dimensions = [$maxWidth, $maxHeight, $ratio];
+
+        return $this;
     }
 
     public function refusal(?UploadedFile $file): ?string
@@ -33,7 +47,33 @@ class ImageUpload extends FileUpload
             return Backend::translator()->translate('The file must be an image.');
         }
 
-        return $refusal;
+        return $refusal ?? $this->sizeRefusal($file->path);
+    }
+
+    /** Why the image at `path` is not the size `dimensions` asks for; null when it is. */
+    private function sizeRefusal(string $path): ?string
+    {
+        [$maxWidth, $maxHeight, $ratio] = $this->dimensions;
+        if ($maxWidth === null && $maxHeight === null && $ratio === null) {
+            return null;
+        }
+        $t = Backend::translator();
+        [$width, $height] = getimagesize($path) ?: [0, 0];
+        if ($width === 0 || $height === 0) {
+            return $t->translate('The file must be an image.');
+        }
+        if ($maxWidth !== null && $width > $maxWidth) {
+            return $t->translate('The image must be at most :max pixels wide.', ['max' => $maxWidth]);
+        }
+        if ($maxHeight !== null && $height > $maxHeight) {
+            return $t->translate('The image must be at most :max pixels high.', ['max' => $maxHeight]);
+        }
+        // A pixel off either way still fits: 201 × 200 is square.
+        if ($ratio !== null && abs($width - $height * $ratio) > 1 && abs($height - $width / $ratio) > 1) {
+            return $t->translate('The image must have a width to height ratio of :ratio.', ['ratio' => round($ratio, 2)]);
+        }
+
+        return null;
     }
 
     public function headers(string $path, Files $files): array

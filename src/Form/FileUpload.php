@@ -11,7 +11,7 @@ use Kabinet\Validation\Rule;
 /**
  * A record's file. It is uploaded first, on its own (`Files::upload`), then a save names it as
  * `{ upload: "<id>" }`; `null` removes the file. The column keeps the file's path on the field's
- * disk (`disk`, the panel's by default), the client sees only its name.
+ * disk (`disk`, the panel's by default), in its `directory`; the client sees only its name.
  */
 class FileUpload extends Field
 {
@@ -19,6 +19,8 @@ class FileUpload extends Field
 
     /** @var string|\Closure(object): ?string|null */
     private string|\Closure|null $disk = null;
+
+    private ?string $directory = null;
 
     /** The largest file a field takes unless it says otherwise (`maxSize`): 10 MB. */
     public const MAX_SIZE = 10 * 1024 * 1024;
@@ -54,6 +56,18 @@ class FileUpload extends Field
     public function disk(string|\Closure|null $disk): static
     {
         $this->disk = $disk;
+
+        return $this;
+    }
+
+    /**
+     * Where on its disk new files go, such as `dealers/avatars`: each as `<directory>/<upload id>/<its name>`.
+     * Null, the default: where the backend keeps uploads. The column keeps the whole path, so files saved
+     * before still open from where they are.
+     */
+    public function directory(?string $directory): static
+    {
+        $this->directory = $directory === null ? null : trim($directory, '/');
 
         return $this;
     }
@@ -132,7 +146,7 @@ class FileUpload extends Field
     public function store(?array $value, object $record): ?string
     {
         $files = $this->files($record);
-        $path = $value === null ? null : $files->take($value['upload']);
+        $path = $value === null ? null : $files->take($value['upload'], $this->directory);
         $old = Backend::records()->stored($record)[$this->key] ?? null;
         if ($old !== null && $old !== $path) {
             Backend::records()->afterCommit(fn () => $files->delete([$old]));

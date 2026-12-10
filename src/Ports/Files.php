@@ -19,8 +19,11 @@ interface Files
     /** Whether `id` is an untaken upload of `user` for `field` of `record`; locked until the transaction ends. */
     public function available(string $id, object $user, object $record, string $field): bool;
 
-    /** Takes an upload `available` vouched for, onto this disk, and returns its file's path there, now the caller's to keep. */
-    public function take(string $id): string;
+    /**
+     * Takes an upload `available` vouched for, onto this disk, and returns its file's path there, now the caller's
+     * to keep: `<directory>/<id>/<its name>`, or where the backend kept the upload when `directory` is null.
+     */
+    public function take(string $id, ?string $directory = null): string;
 
     /** Deletes the uploads no save took before `before`, files and all; returns how many. */
     public function prune(\DateTimeInterface $before): int;

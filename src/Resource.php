@@ -163,6 +163,17 @@ abstract class Resource
         $this->extension->checkClashes("{$where} column", 'columns', $table->columnKeys());
         $this->extension->checkClashes("{$where} filter", 'filters', $table->filterKeys());
         $this->extension->checkClashes("{$where} action", 'actions', array_map(fn (Action $action) => $action->name, $this->allActions()));
+        $relations = array_map(
+            fn (array $blocks) => array_column(array_column(array_filter(Block::leaves($blocks), fn (array $block) => isset($block['relation'])), 'relation'), 'name'),
+            $this->extendedPages(),
+        );
+        $this->extension->checkBlockClashes($where, $relations);
+    }
+
+    /** `pages` with the blocks modules add at the end of theirs. */
+    public function extendedPages(): array
+    {
+        return $this->extension?->onPages('Resource `'.static::NAME.'`', $this->pages()) ?? $this->pages();
     }
 
     /**

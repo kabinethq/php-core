@@ -3,6 +3,7 @@
 namespace Kabinet\Tests;
 
 use Kabinet\Action;
+use Kabinet\Block;
 use Kabinet\Extension;
 use Kabinet\Form\Field;
 use Kabinet\Form\Form;
@@ -78,6 +79,38 @@ final class ExtensionTest extends TestCase
         (new Kabinet)->resource(Products::class)
             ->extend(Products::class, fn (Extension $e) => $e->actions(Action::record('call', fn () => null)))
             ->extend(Products::class, fn (Extension $e) => $e->actions(Action::record('call', fn () => null)))
+            ->validate();
+    }
+
+    public function test_added_blocks_go_last_on_their_page(): void
+    {
+        $kabinet = (new Kabinet)->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->blocks('edit', Block::table('products', id: 'more')))
+            ->validate();
+        $pages = $kabinet->registeredResource('products')->extendedPages();
+
+        $this->assertSame([Block::form('products'), Block::table('products', id: 'more')], $pages['edit']);
+        $this->assertSame([Block::form('products')], $pages['create']);
+    }
+
+    public function test_a_block_for_a_page_the_resource_lacks_fails_the_boot(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Resource `products` has no page `view`; `'.self::class.'` adds a block to it by `Kabinet::extend`.');
+
+        (new Kabinet)->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->blocks('view', Block::table('products')))
+            ->validate();
+    }
+
+    public function test_an_added_relation_already_on_the_page_fails_the_boot(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Resource `products` page `edit` relation `parts` is there twice; `'.self::class.'` adds it by `Kabinet::extend`.');
+
+        (new Kabinet)->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->blocks('edit', Block::relation('parts', 'products')))
+            ->extend(Products::class, fn (Extension $e) => $e->blocks('edit', Block::relation('parts', 'products')))
             ->validate();
     }
 

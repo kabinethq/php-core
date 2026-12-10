@@ -473,7 +473,7 @@ final class Kabinet
             foreach ($resource->metrics() as $metric) {
                 $metric->validate("Resource `{$name}` metric `{$metric->name}`");
             }
-            foreach ($resource->pages() as $screen => $blocks) {
+            foreach ($resource->extendedPages() as $screen => $blocks) {
                 $allowed = match ($screen) {
                     'create' => ['form'],
                     'view' => ['infolist', 'actions', 'record_filter', 'relation'],
@@ -537,7 +537,7 @@ final class Kabinet
     private function validateTree(array $blocks, string $where, array $allowed, ?Resource $owner = null): void
     {
         $this->validateGrids($blocks, $where);
-        $leaves = self::leaves($blocks);
+        $leaves = Block::leaves($blocks);
         $tables = array_filter($leaves, fn (array $block) => $block['type'] === 'table');
         $this->validateMasters($tables, $where);
         $byId = array_column(array_filter($tables, fn (array $table) => isset($table['id'])), null, 'id');
@@ -696,16 +696,6 @@ final class Kabinet
         throw new LogicException("{$where}: {$why}, in block ".json_encode($block, JSON_UNESCAPED_SLASHES).'.');
     }
 
-    /** @return list<array> the tree's leaf blocks (`table`, `form`, `infolist`, `actions`, `metric`), in order */
-    private static function leaves(array $blocks): array
-    {
-        return array_merge(...array_map(fn (array $block) => match (true) {
-            $block['type'] === 'tabs' => self::leaves(array_merge(...array_column($block['tabs'], 'children'))),
-            isset($block['children']) => self::leaves($block['children']),
-            default => [$block],
-        }, $blocks));
-    }
-
     /**
      * `blocks` as `user` gets them, for custom pages and resource pages alike: no block of a resource
      * they may not view (nor a detail of such a table), no metric they may not see, only actions their
@@ -713,7 +703,7 @@ final class Kabinet
      */
     public function layout(array $blocks, object $user, ?Resource $owner = null): array
     {
-        $tables = array_column(array_filter(self::leaves($blocks), fn (array $block) => isset($block['id'])), null, 'id');
+        $tables = array_column(array_filter(Block::leaves($blocks), fn (array $block) => isset($block['id'])), null, 'id');
 
         return $this->prune($blocks, $user, $tables, $owner);
     }

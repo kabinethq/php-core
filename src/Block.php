@@ -106,6 +106,16 @@ final class Block
         return self::omitNull(['type' => 'metric', 'name' => $name, 'table' => $table]);
     }
 
+    /** @internal @return list<array> the tree's leaf blocks (`table`, `form`, `infolist`, `actions`, `metric`), in order */
+    public static function leaves(array $blocks): array
+    {
+        return array_merge(...array_map(fn (array $block) => match (true) {
+            $block['type'] === 'tabs' => self::leaves(array_merge(...array_column($block['tabs'], 'children'))),
+            isset($block['children']) => self::leaves($block['children']),
+            default => [$block],
+        }, $blocks));
+    }
+
     private static function omitNull(array $block): array
     {
         return array_filter($block, fn ($value) => $value !== null);
