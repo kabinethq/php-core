@@ -39,6 +39,9 @@ final class Action
 
     private ?string $icon = null;
 
+    /** Where a record action's button shows (`showOn`); null: a table's rows and the view page. */
+    private ?array $showOn = null;
+
     private ?string $button = null;
 
     /** The policy ability each record is checked against; a standalone action's, the model (`standalone`). */
@@ -227,6 +230,21 @@ final class Action
     }
 
     /** It destroys data: the UI shows it red. */
+    /**
+     * Where a record action's button shows: `table` (its rows), `view` (the view page), `edit` (the form of an
+     * existing record), any of them. Without it: `table` and `view`. An `actions` block shows it wherever it is.
+     */
+    public function showOn(string ...$places): self
+    {
+        $unknown = array_diff($places, ['table', 'view', 'edit']);
+        if (! $places || $unknown) {
+            throw new \InvalidArgumentException("Action {$this->name} shows on table, view or edit, not \"".implode('", "', $unknown).'".');
+        }
+        $this->showOn = array_values(array_unique($places));
+
+        return $this;
+    }
+
     public function destructive(): self
     {
         $this->destructive = true;
@@ -287,6 +305,9 @@ final class Action
         }
         if ($this->confirm !== null) {
             $schema['confirm'] = $this->confirm;
+        }
+        if ($this->showOn !== null) {
+            $schema['show_on'] = $this->showOn;
         }
         if ($this->queued) {
             $schema['queued'] = true;

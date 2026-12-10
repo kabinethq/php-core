@@ -39,6 +39,12 @@ final class Table
     /** Null: as the panel says (`Backend::filtersDropdown`). */
     private ?bool $filtersDropdown = null;
 
+    /** Null: as the panel says (`Backend::actionsColumn`); false: none; else its buttons. */
+    private array|false|null $actionsColumn = null;
+
+    /** Null: as the panel says; else whether the column's buttons go in the row's menu. */
+    private ?bool $actionsMenu = null;
+
     /** The sort when the client asks for none, as `sort` says it: `id`, `-id`. */
     private ?string $defaultSort = null;
 
@@ -134,6 +140,20 @@ final class Table
     }
 
     /**
+     * Rows open by buttons, not a click: `true` shows View, Edit and Delete as icons, or name which
+     * (`['view', 'edit']`; `[]` for none); the user's rights still hide what they may not do. The row's actions go
+     * in one menu; with `menu`, View, Edit and Delete go in it too, above them. `false`: a click opens the row,
+     * whatever the panel says.
+     */
+    public function actionsColumn(bool|array $buttons = true, bool $menu = false): self
+    {
+        $this->actionsColumn = Backend::actionButtons($buttons);
+        $this->actionsMenu = $menu;
+
+        return $this;
+    }
+
+    /**
      * `false`: one list of every row, no pages, for a short report (`paginated: false`). A list with more rows
      * than `Source\Page::LIMIT` is refused, not cut short.
      */
@@ -172,6 +192,8 @@ final class Table
             'filters' => array_map(fn (Filter $filter) => $filter->schema($resource), $this->filters),
             'searchable' => $this->hasSearchBox(),
             ...(($this->filtersDropdown ?? Backend::filtersDropdownSetting()) ? ['filters_dropdown' => true] : []),
+            ...(($buttons = $this->actionsColumn ?? Backend::actionsColumnSetting()) !== false ? ['actions_column' => $buttons] : []),
+            ...($buttons !== false && ($this->actionsColumn !== null ? $this->actionsMenu : Backend::actionsMenuSetting()) ? ['actions_menu' => true] : []),
             'per_page' => $this->perPage,
             ...($this->perPageOptions === null ? [] : ['per_page_options' => $this->perPageOptions]),
             ...($this->refresh === null ? [] : ['refresh' => $this->refresh]),

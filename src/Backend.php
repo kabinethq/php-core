@@ -42,6 +42,12 @@ final class Backend
     /** Tables' filters behind a Filters button unless a table says (`Table::filtersDropdown`). */
     private static bool $filtersDropdown = false;
 
+    /** Rows open by these of their View / Edit / Delete buttons, not a click, unless a table says (`Table::actionsColumn`). */
+    private static array|false $actionsColumn = false;
+
+    /** The actions column's buttons go in the row's menu (`actionsColumn`'s `menu`). */
+    private static bool $actionsMenu = false;
+
     /** The bootstrap's `timezone` (`timezone`): moments shown in it, unless a field names its own. */
     private static ?string $timezone = null;
 
@@ -147,6 +153,39 @@ final class Backend
     public static function filtersDropdownSetting(): bool
     {
         return self::$filtersDropdown;
+    }
+
+    /** `true`: View, Edit and Delete; or a list of them; `false`: rows open on a click. */
+    /** `menu`: View, Edit and Delete go in the row's menu, above its actions, not as icons. */
+    public static function actionsColumn(bool|array $buttons, bool $menu = false): void
+    {
+        self::$actionsColumn = self::actionButtons($buttons);
+        self::$actionsMenu = $menu;
+    }
+
+    public static function actionsMenuSetting(): bool
+    {
+        return self::$actionsMenu;
+    }
+
+    /** @return list<string>|false */
+    public static function actionsColumnSetting(): array|false
+    {
+        return self::$actionsColumn;
+    }
+
+    /** @internal An actions column's buttons, checked: `true` is all of them. */
+    public static function actionButtons(bool|array $buttons): array|false
+    {
+        if (is_bool($buttons)) {
+            return $buttons ? ['view', 'edit', 'delete'] : false;
+        }
+        $unknown = array_diff($buttons, ['view', 'edit', 'delete']);
+        if ($unknown) {
+            throw new \InvalidArgumentException('An actions column shows view, edit or delete, not "'.implode('", "', $unknown).'".');
+        }
+
+        return array_values(array_unique($buttons));
     }
 
     public static function buttonsSetting(): ?string

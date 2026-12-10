@@ -64,4 +64,22 @@ final class EffectTest extends TestCase
             Backend::mount('/kabinet');
         }
     }
+
+    public function test_a_url_opens_here_or_in_a_new_tab(): void
+    {
+        $this->assertSame('{"type":"url","url":"/previews/7"}', json_encode(Effect::url('/previews/7'), JSON_UNESCAPED_SLASHES));
+        $this->assertSame('{"type":"url","url":"https://example.test/a","new_tab":true}', json_encode(Effect::url('https://example.test/a', newTab: true), JSON_UNESCAPED_SLASHES));
+    }
+
+    public function test_a_url_is_http_or_same_site(): void
+    {
+        foreach (['javascript:alert(1)', '//evil.test/a', 'data:text/html,x', 'previews/7'] as $url) {
+            try {
+                Effect::url($url);
+                $this->fail("{$url} was taken");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
 }

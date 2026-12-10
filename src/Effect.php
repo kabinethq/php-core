@@ -51,6 +51,19 @@ final class Effect implements JsonSerializable
         return new self(['type' => 'modal', 'title' => $title, 'component' => $component, 'props' => (object) $props]);
     }
 
+    /**
+     * The browser goes to `url`, in a new tab when `newTab`: an `http(s)` address or one on this site (`/…`),
+     * such as a preview the app serves itself.
+     */
+    public static function url(string $url, bool $newTab = false): self
+    {
+        if (! preg_match('~^(https?://|/(?!/))~i', $url)) {
+            throw new \InvalidArgumentException("Effect::url takes an http(s) or same-site address, not \"{$url}\".");
+        }
+
+        return new self(array_filter(['type' => 'url', 'url' => $url, 'new_tab' => $newTab ?: null], fn ($value) => $value !== null));
+    }
+
     /** The record is gone: the panel answers a record action that deleted its record with this. */
     public static function deleted(): self
     {

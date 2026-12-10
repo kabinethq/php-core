@@ -39,4 +39,13 @@ final class ButtonsTest extends TestCase
         $this->expectException(\LogicException::class);
         Action::record('send', fn () => null)->button('text');
     }
+
+    public function test_a_record_action_says_where_it_shows(): void
+    {
+        $this->assertArrayNotHasKey('show_on', Action::record('send', fn () => null)->schema('suppliers', new \stdClass));
+        $this->assertSame(['view', 'edit'], Action::record('send', fn () => null)->showOn('view', 'edit', 'view')->schema('suppliers', new \stdClass)['show_on']);
+
+        $this->expectException(\InvalidArgumentException::class);
+        Action::record('send', fn () => null)->showOn('index');
+    }
 }
