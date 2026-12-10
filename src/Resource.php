@@ -146,6 +146,12 @@ abstract class Resource
         return $this->extension?->take('columns') ?? [];
     }
 
+    /** @return list<array> the tabs modules add to `name`, for `pages` to place: `Block::tabs([$a, ...$this->extensionTabs('client'), $b])` */
+    protected function extensionTabs(string $name): array
+    {
+        return $this->extension?->tabsOf($name) ?? [];
+    }
+
     /** @return list<\Kabinet\Table\Filter> the filters modules add, for `table` to place */
     protected function extensionFilters(): array
     {
@@ -173,7 +179,7 @@ abstract class Resource
     /** `pages` with the blocks modules add at the end of theirs. */
     public function extendedPages(): array
     {
-        return $this->extension?->onPages('Resource `'.static::NAME.'`', $this->pages()) ?? $this->pages();
+        return ($this->extension ?? new Extension)->onPages('Resource `'.static::NAME.'`', $this->pages(...));
     }
 
     /**

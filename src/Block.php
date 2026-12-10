@@ -28,9 +28,10 @@ final class Block
     }
 
     /** @param  list<array{label: string, children: list<array>}>  $tabs  from `Block::tab` */
-    public static function tabs(array $tabs): array
+    /** `name` lets modules add tabs to these (`Extension::tab`); it stays on the server. */
+    public static function tabs(array $tabs, ?string $name = null): array
     {
-        return ['type' => 'tabs', 'tabs' => $tabs];
+        return self::omitNull(['type' => 'tabs', 'tabs' => $tabs, 'name' => $name]);
     }
 
     public static function tab(string $label, array $children): array

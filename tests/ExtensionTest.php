@@ -114,6 +114,53 @@ final class ExtensionTest extends TestCase
             ->validate();
     }
 
+    public function test_added_tabs_go_last_in_their_named_tabs_in_their_order(): void
+    {
+        $kabinet = (new Kabinet)->resource(Placing::class)
+            ->extend(Placing::class, fn (Extension $e) => $e->tab('client', 'Orders', [Block::table('placing', id: 'o')], sort: 20))
+            ->extend(Placing::class, fn (Extension $e) => $e->tab('client', 'Tasks', [Block::table('placing', id: 't')], sort: 10))
+            ->validate();
+        $pages = $kabinet->registeredResource('placing')->extendedPages();
+
+        $this->assertSame([
+            Block::form('placing'),
+            Block::tabs([Block::tab('Phones', []), Block::tab('Tasks', [Block::table('placing', id: 't')]), Block::tab('Orders', [Block::table('placing', id: 'o')])]),
+        ], $pages['edit']);
+    }
+
+
+    public function test_the_resource_places_added_tabs_by_hand_among_its_own(): void
+    {
+        $kabinet = (new Kabinet)->resource(PlacingTabs::class)
+            ->extend(PlacingTabs::class, fn (Extension $e) => $e->tab('client', 'Orders', []))
+            ->validate();
+
+        $this->assertSame(
+            [Block::tabs([Block::tab('Phones', []), Block::tab('Orders', []), Block::tab('Groups', [])])],
+            $kabinet->registeredResource('placing-tabs')->extendedPages()['edit'],
+        );
+    }
+
+    public function test_an_added_tab_named_like_another_fails_the_boot(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Resource `placing` page `edit` tab `Phones` is there twice; `'.self::class.'` adds it by `Kabinet::extend`.');
+
+        (new Kabinet)->resource(Placing::class)
+            ->extend(Placing::class, fn (Extension $e) => $e->tab('client', 'Phones', []))
+            ->validate();
+    }
+
+    public function test_a_tab_for_tabs_the_resource_lacks_fails_the_boot(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Resource `products` has no tabs `client`; `'.self::class.'` adds a tab to them by `Kabinet::extend`.');
+
+        (new Kabinet)->resource(Products::class)
+            ->extend(Products::class, fn (Extension $e) => $e->tab('client', 'Orders', []))
+            ->validate();
+    }
+
     /** @param list<Field> $fields */
     private static function keys(array $fields): array
     {
@@ -136,5 +183,40 @@ final class Placing extends Resource
     public function table(): Table
     {
         return Table::make()->columns([...$this->extensionColumns(), TextColumn::make('name')]);
+    }
+
+    public function pages(): array
+    {
+        return [
+            'index' => [Block::table(self::NAME)],
+            'create' => [Block::form(self::NAME)],
+            'edit' => [Block::form(self::NAME), Block::tabs([Block::tab('Phones', [])], name: 'client')],
+        ];
+    }
+}
+
+/** A resource that puts added tabs in the middle of its own. */
+final class PlacingTabs extends Resource
+{
+    public const MODEL = 'PlacingTabs';
+
+    public const NAME = 'placing-tabs';
+
+    public function form(): Form
+    {
+        return Form::make([TextInput::make('name')]);
+    }
+
+    public function table(): Table
+    {
+        return Table::make()->columns([TextColumn::make('name')]);
+    }
+
+    public function pages(): array
+    {
+        return [
+            'index' => [Block::table(self::NAME)],
+            'edit' => [Block::tabs([Block::tab('Phones', []), ...$this->extensionTabs('client'), Block::tab('Groups', [])])],
+        ];
     }
 }
