@@ -61,6 +61,12 @@ abstract class Column
         return $this->prop('width', $width);
     }
 
+    /** The user may hide the column, or with `hidden` show it, in the table's settings; the choice stays in the browser. */
+    public function toggleable(bool $hidden = false): static
+    {
+        return $this->prop('toggleable', $hidden ? 'hidden' : 'shown');
+    }
+
     /** Shows filter `key` in the column's header instead of the filter bar (`props.filter`): the same filter, the same query. */
     public function filter(string $key): static
     {
