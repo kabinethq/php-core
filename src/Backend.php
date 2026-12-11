@@ -54,6 +54,9 @@ final class Backend
     /** @var array{name?: string, logo?: string} */
     private static array $brand = [];
 
+    /** @var array<string, array> */
+    private static array $pluginOptions = [];
+
     /** The app's secret (`sign`): what makes a `signature` unguessable. */
     private static string $key = '';
 
@@ -221,6 +224,25 @@ final class Backend
     public static function brandSetting(): array
     {
         return self::$brand;
+    }
+
+    /**
+     * Frontend plugins' options by package name, such as `['@kabinethq/tabs' => ['new' => 'start']]`: what each
+     * means is the plugin's own business. A prebuilt plugin has no other way to be configured.
+     *
+     * @internal the adapter's, at boot
+     *
+     * @param  array<string, array>  $options
+     */
+    public static function pluginOptions(array $options): void
+    {
+        self::$pluginOptions = $options;
+    }
+
+    /** @return array<string, object> as JSON objects, an empty one too */
+    public static function pluginOptionsSetting(): array
+    {
+        return array_map(fn (array $options) => (object) $options, self::$pluginOptions);
     }
 
     /**

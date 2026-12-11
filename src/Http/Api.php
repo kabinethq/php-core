@@ -67,6 +67,7 @@ final class Api
             ...(Backend::buttonsSetting() !== null ? ['buttons' => Backend::buttonsSetting()] : []),
             ...(Backend::timezoneSetting() !== null ? ['timezone' => Backend::timezoneSetting()] : []),
             ...(Backend::brandSetting() !== [] ? ['brand' => Backend::brandSetting()] : []),
+            ...(Backend::pluginOptionsSetting() !== [] ? ['plugins' => Backend::pluginOptionsSetting()] : []),
             'locale' => Backend::translator()->locale(),
             // Polling stays on even with a push: a dropped socket misses what was sent meanwhile.
             'notifications' => ['poll' => 30, 'realtime' => Backend::notifications()->realtime($user)],
