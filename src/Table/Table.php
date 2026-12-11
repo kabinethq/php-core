@@ -26,7 +26,8 @@ final class Table
     /** @var list<Filter> */
     private array $filters = [];
 
-    private int $perPage = 10;
+    /** Null: the panel's (`Backend::tables`), as for the look below. */
+    private ?int $perPage = null;
 
     /** @var list<int>|null */
     private ?array $perPageOptions = null;
@@ -51,6 +52,14 @@ final class Table
 
     /** Null: as the panel says; else whether the column's buttons go in the row's menu. */
     private ?bool $actionsMenu = null;
+
+    private ?string $density = null;
+
+    /** @var array{header: bool, column: bool}|null */
+    private ?array $sticky = null;
+
+    /** @var array{label?: bool, count?: bool, chips?: bool} */
+    private array $filterDisplay = [];
 
     /** The sort when the client asks for none, as `sort` says it: `id`, `-id`. */
     private ?string $defaultSort = null;
@@ -99,7 +108,7 @@ final class Table
         return $this;
     }
 
-    /** The page size when the client doesn't ask for one (default 10). */
+    /** The page size when the client doesn't ask for one; without it, the panel's (`tables.per_page`, 10). */
     public function perPage(int $perPage): self
     {
         $perPage >= 1 && $perPage <= 100 || throw new LogicException("A table's `perPage` is 1 to 100, as a client's `per_page` is, not {$perPage}.");
@@ -165,6 +174,34 @@ final class Table
         return $this;
     }
 
+    /** `compact` rows or `normal` ones, whatever the panel says; the user may switch in the table's settings. */
+    public function density(string $density): self
+    {
+        in_array($density, ['normal', 'compact'], true) || throw new LogicException("A table's density `{$density}`: expected `normal` or `compact`.");
+        $this->density = $density;
+
+        return $this;
+    }
+
+    /** The header row stays on screen as the rows scroll; with `column`, the first column too. */
+    public function sticky(bool $header = true, bool $column = false): self
+    {
+        $this->sticky = ['header' => $header, 'column' => $column];
+
+        return $this;
+    }
+
+    /**
+     * What the Filters button shows, its `label` and the `count` of filters set (with neither, its icon alone), and
+     * whether the active filters show as `chips` under the toolbar; null keeps the panel's.
+     */
+    public function filterDisplay(?bool $label = null, ?bool $count = null, ?bool $chips = null): self
+    {
+        $this->filterDisplay = array_filter(['label' => $label, 'count' => $count, 'chips' => $chips], fn ($value) => $value !== null) + $this->filterDisplay;
+
+        return $this;
+    }
+
     /** The toolbar's filters behind a Filters button next to the search, as Nova shows them; or not, whatever the panel says. */
     public function filtersDropdown(bool $dropdown = true): self
     {
@@ -206,7 +243,7 @@ final class Table
     /** The page size `list` asks for, or the table's own; null for a table without pages. */
     public function pageSize(ListQuery $list): ?int
     {
-        return $this->paginated ? $list->perPage ?? $this->perPage : null;
+        return $this->paginated ? $list->perPage ?? $this->sizes()[0] : null;
     }
 
     /** `list` with its page as the source reads it: the page size the table allows (`pageSize`), page 1 when there are no pages. */
@@ -218,19 +255,40 @@ final class Table
             via: $list->via, parent: $list->parent, relation: $list->relation);
     }
 
+    /**
+     * The page size and the sizes offered: the table's, else the panel's. A size of its own joins the panel's sizes.
+     *
+     * @return array{int, list<int>}
+     */
+    private function sizes(): array
+    {
+        $panel = Backend::tablesSetting();
+        $perPage = $this->perPage ?? $panel['per_page'];
+        $sizes = $this->perPageOptions ?? $panel['per_page_options'];
+        if (! in_array($perPage, $sizes, true)) {
+            $sizes[] = $perPage;
+            sort($sizes);
+        }
+
+        return [$perPage, $sizes];
+    }
+
     /** How the table looks, the panel's defaults resolved: the schema's `ui`. */
     private function ui(): array
     {
-        $buttons = $this->actionsColumn ?? Backend::actionsColumnSetting();
+        $panel = Backend::tablesSetting();
+        $buttons = $this->actionsColumn ?? $panel['actions']['column'];
 
         return [
             'search' => $this->hasSearchBox(),
-            'filters' => ['menu' => $this->filtersDropdown ?? Backend::filtersDropdownSetting()],
+            'filters' => array_replace($panel['filters'], $this->filterDisplay, ['menu' => $this->filtersDropdown ?? $panel['filters']['menu']]),
             ...($buttons === false ? [] : ['actions' => [
                 'column' => $buttons,
-                'menu' => $this->actionsColumn !== null ? $this->actionsMenu : Backend::actionsMenuSetting(),
+                'menu' => $this->actionsColumn !== null ? $this->actionsMenu : $panel['actions']['menu'],
             ]]),
-            ...($this->perPageOptions === null ? [] : ['per_page_options' => $this->perPageOptions]),
+            ...($this->paginated ? ['per_page_options' => $this->sizes()[1]] : []),
+            'density' => $this->density ?? $panel['density'],
+            'sticky' => $this->sticky ?? $panel['sticky'],
         ];
     }
 
@@ -241,7 +299,7 @@ final class Table
             'columns' => array_map(fn (Column $column) => $column->schema(), $this->columns),
             'filters' => array_map(fn (Filter $filter) => $filter->schema($resource), $this->filters),
             'ui' => $this->ui(),
-            'per_page' => $this->perPage,
+            'per_page' => $this->sizes()[0],
             ...($this->refresh === null ? [] : ['refresh' => $this->refresh]),
             ...($this->paginated ? [] : ['paginated' => false]),
             ...($this->defaultSort === null ? [] : ['default_sort' => $this->defaultSort]),
@@ -534,11 +592,7 @@ final class Table
             throw new LogicException("{$where}: `defaultSort` names `".ltrim($this->defaultSort, '-').'`, which is no sortable column.');
         }
         if ($this->perPageOptions !== null) {
-            $sizes = $this->perPageOptions;
-            $valid = $sizes !== [] && array_is_list($sizes) && count(array_unique($sizes)) === count($sizes)
-                && array_filter($sizes, fn ($size) => is_int($size) && $size >= 1 && $size <= 100) === $sizes;
-            $valid || throw new LogicException("{$where}: `per_page_options` are distinct page sizes 1..100.");
-            in_array($this->perPage, $sizes, true) || throw new LogicException("{$where}: `per_page_options` lack `per_page` {$this->perPage}.");
+            Backend::pageSizes($this->perPage ?? Backend::tablesSetting()['per_page'], $this->perPageOptions, $where);
         }
         $graph = [];
         foreach ($this->filters as $filter) {

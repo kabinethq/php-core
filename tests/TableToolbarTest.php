@@ -10,8 +10,7 @@ final class TableToolbarTest extends TestCase
 {
     protected function tearDown(): void
     {
-        Backend::filtersDropdown(false);
-        Backend::actionsColumn(false);
+        Backend::tables([]);
         parent::tearDown();
     }
 
@@ -30,7 +29,7 @@ final class TableToolbarTest extends TestCase
         $this->assertFalse($menu(Table::make()));
         $this->assertTrue($menu(Table::make()->filtersDropdown()));
 
-        Backend::filtersDropdown(true);
+        Backend::tables(['filters' => ['menu' => true]]);
         $this->assertTrue($menu(Table::make()));
         $this->assertFalse($menu(Table::make()->filtersDropdown(false)));
     }
@@ -42,7 +41,7 @@ final class TableToolbarTest extends TestCase
         $this->assertSame(['view', 'edit', 'delete'], $actions(Table::make()->actionsColumn())['column']);
         $this->assertSame(['edit'], $actions(Table::make()->actionsColumn(['edit']))['column']);
 
-        Backend::actionsColumn(['view']);
+        Backend::tables(['actions' => ['column' => ['view']]]);
         $this->assertSame(['view'], $actions(Table::make())['column']);
         $this->assertSame([], $actions(Table::make()->actionsColumn([]))['column']);
         $this->assertNull($actions(Table::make()->actionsColumn(false)));
@@ -61,8 +60,34 @@ final class TableToolbarTest extends TestCase
         $this->assertTrue($actions(Table::make()->actionsColumn(menu: true))['menu']);
         $this->assertNull($actions(Table::make()->actionsColumn(false, menu: true)));
 
-        Backend::actionsColumn(true, menu: true);
+        Backend::tables(['actions' => ['column' => true, 'menu' => true]]);
         $this->assertTrue($actions(Table::make())['menu']);
         $this->assertFalse($actions(Table::make()->actionsColumn(['edit']))['menu']);
+    }
+
+    public function test_the_look_is_the_table_s_own_or_else_the_panel_s(): void
+    {
+        $ui = fn (Table $table) => $table->schema('suppliers')['ui'];
+        $this->assertSame(['menu' => false, 'label' => true, 'count' => true, 'chips' => true], $ui(Table::make())['filters']);
+        $this->assertSame(['menu' => false, 'label' => false, 'count' => true, 'chips' => false], $ui(Table::make()->filterDisplay(label: false, chips: false))['filters']);
+        $this->assertSame('compact', $ui(Table::make()->density('compact'))['density']);
+        $this->assertSame(['header' => true, 'column' => true], $ui(Table::make()->sticky(column: true))['sticky']);
+
+        Backend::tables(['per_page' => 25, 'density' => 'compact', 'sticky' => ['header' => true], 'filters' => ['count' => false]]);
+        $schema = Table::make()->schema('suppliers');
+        $this->assertSame(25, $schema['per_page']);
+        $this->assertSame([10, 25, 50, 100], $schema['ui']['per_page_options']);
+        $this->assertSame('compact', $schema['ui']['density']);
+        $this->assertSame(['header' => true, 'column' => false], $schema['ui']['sticky']);
+        $this->assertFalse($schema['ui']['filters']['count']);
+        // A size of its own joins the panel's.
+        $this->assertSame([10, 20, 25, 50, 100], Table::make()->perPage(20)->schema('suppliers')['ui']['per_page_options']);
+        $this->assertArrayNotHasKey('per_page_options', Table::make()->paginated(false)->schema('suppliers')['ui']);
+    }
+
+    public function test_the_panel_s_page_sizes_and_density_are_checked(): void
+    {
+        $this->expectException(\LogicException::class);
+        Backend::tables(['per_page' => 30]);
     }
 }

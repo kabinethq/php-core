@@ -48,6 +48,7 @@ final class ButtonsTest extends TestCase
         $this->assertFalse(\Kabinet\Block::table('products', heading: false)['heading']);
         $this->assertSame('Logins', \Kabinet\Block::relation('logins', 'logins', heading: 'Logins')['heading']);
         $this->assertArrayNotHasKey('heading', \Kabinet\Block::table('products'));
+        $this->assertSame(50, \Kabinet\Block::table('products', perPage: 50)['per_page']);
         $this->expectException(\LogicException::class);
         Backend::headings('strip');
     }

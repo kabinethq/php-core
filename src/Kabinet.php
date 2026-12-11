@@ -694,6 +694,9 @@ final class Kabinet
             $fail("resource `{$block['resource']}` has no infolist");
         }
 
+        if (isset($block['per_page']) && ($block['per_page'] < 1 || $block['per_page'] > 100)) {
+            $fail("`per_page` {$block['per_page']} is not 1 to 100");
+        }
         if ($block['type'] === 'table' && isset($block['columns'])) {
             $block['columns'] === [] && $fail('`columns` names at least one column');
             foreach (array_diff($block['columns'], $resource->extendedTable()->columnKeys()) as $key) {

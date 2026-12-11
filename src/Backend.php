@@ -41,14 +41,17 @@ final class Backend
 
     private static string $headings = 'plain';
 
-    /** Tables' filters behind a Filters button unless a table says (`Table::filtersDropdown`). */
-    private static bool $filtersDropdown = false;
+    /** Every table's look unless it says its own: `tables()`, checked. */
+    private static array $tables = self::TABLES;
 
-    /** Rows open by these of their View / Edit / Delete buttons, not a click, unless a table says (`Table::actionsColumn`). */
-    private static array|false $actionsColumn = false;
-
-    /** The actions column's buttons go in the row's menu (`actionsColumn`'s `menu`). */
-    private static bool $actionsMenu = false;
+    private const TABLES = [
+        'per_page' => 10,
+        'per_page_options' => [10, 25, 50, 100],
+        'density' => 'normal',
+        'sticky' => ['header' => false, 'column' => false],
+        'filters' => ['menu' => false, 'label' => true, 'count' => true, 'chips' => true],
+        'actions' => ['column' => false, 'menu' => false],
+    ];
 
     /** The bootstrap's `timezone` (`timezone`): moments shown in it, unless a field names its own. */
     private static ?string $timezone = null;
@@ -153,33 +156,39 @@ final class Backend
         self::$buttons = $show === null ? null : self::buttonShow($show, 'Buttons');
     }
 
-    public static function filtersDropdown(bool $dropdown): void
+    /**
+     * Every table's look unless it says its own (`Table::perPage()`, `density()`, `sticky()`, `filtersDropdown()`,
+     * `filterDisplay()`, `actionsColumn()`): `per_page`, `per_page_options`, `density` (`normal`, `compact`),
+     * `sticky` (`header`, `column`), `filters` (`menu`: behind a Filters button; `label`, `count`: what that button
+     * shows; `chips`: the active filters under the toolbar) and `actions` (`column`: rows open by View / Edit / Delete,
+     * `true` or a list of them; `menu`: those in the row's menu). What's left out keeps its default.
+     *
+     * @internal the adapter's, at boot
+     */
+    public static function tables(array $settings): void
     {
-        self::$filtersDropdown = $dropdown;
+        $tables = array_replace_recursive(self::TABLES, $settings);
+        // Lists replace, not merge by index.
+        $tables['per_page_options'] = $settings['per_page_options'] ?? self::TABLES['per_page_options'];
+        $tables['actions']['column'] = self::actionButtons($settings['actions']['column'] ?? false);
+        self::pageSizes($tables['per_page'], $tables['per_page_options'], 'Tables');
+        in_array($tables['density'], ['normal', 'compact'], true)
+            || throw new LogicException("Tables' density `{$tables['density']}`: expected `normal` or `compact`.");
+        self::$tables = $tables;
     }
 
-    public static function filtersDropdownSetting(): bool
+    public static function tablesSetting(): array
     {
-        return self::$filtersDropdown;
+        return self::$tables;
     }
 
-    /** `true`: View, Edit and Delete; or a list of them; `false`: rows open on a click. */
-    /** `menu`: View, Edit and Delete go in the row's menu, above its actions, not as icons. */
-    public static function actionsColumn(bool|array $buttons, bool $menu = false): void
+    /** @internal A page size and the sizes offered, checked: 1..100, distinct, the size among them. */
+    public static function pageSizes(int $perPage, array $sizes, string $where): void
     {
-        self::$actionsColumn = self::actionButtons($buttons);
-        self::$actionsMenu = $menu;
-    }
-
-    public static function actionsMenuSetting(): bool
-    {
-        return self::$actionsMenu;
-    }
-
-    /** @return list<string>|false */
-    public static function actionsColumnSetting(): array|false
-    {
-        return self::$actionsColumn;
+        $valid = $sizes !== [] && array_is_list($sizes) && count(array_unique($sizes)) === count($sizes)
+            && array_filter($sizes, fn ($size) => is_int($size) && $size >= 1 && $size <= 100) === $sizes;
+        $valid || throw new LogicException("{$where}: `per_page_options` are distinct page sizes 1..100.");
+        in_array($perPage, $sizes, true) || throw new LogicException("{$where}: `per_page_options` lack `per_page` {$perPage}.");
     }
 
     /** @internal An actions column's buttons, checked: `true` is all of them. */
