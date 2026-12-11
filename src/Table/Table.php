@@ -218,18 +218,30 @@ final class Table
             via: $list->via, parent: $list->parent, relation: $list->relation);
     }
 
+    /** How the table looks, the panel's defaults resolved: the schema's `ui`. */
+    private function ui(): array
+    {
+        $buttons = $this->actionsColumn ?? Backend::actionsColumnSetting();
+
+        return [
+            'search' => $this->hasSearchBox(),
+            'filters' => ['menu' => $this->filtersDropdown ?? Backend::filtersDropdownSetting()],
+            ...($buttons === false ? [] : ['actions' => [
+                'column' => $buttons,
+                'menu' => $this->actionsColumn !== null ? $this->actionsMenu : Backend::actionsMenuSetting(),
+            ]]),
+            ...($this->perPageOptions === null ? [] : ['per_page_options' => $this->perPageOptions]),
+        ];
+    }
+
     /** `resource` locates the options endpoint of relationship filters. */
     public function schema(string $resource): array
     {
         return [
             'columns' => array_map(fn (Column $column) => $column->schema(), $this->columns),
             'filters' => array_map(fn (Filter $filter) => $filter->schema($resource), $this->filters),
-            'searchable' => $this->hasSearchBox(),
-            ...(($this->filtersDropdown ?? Backend::filtersDropdownSetting()) ? ['filters_dropdown' => true] : []),
-            ...(($buttons = $this->actionsColumn ?? Backend::actionsColumnSetting()) !== false ? ['actions_column' => $buttons] : []),
-            ...($buttons !== false && ($this->actionsColumn !== null ? $this->actionsMenu : Backend::actionsMenuSetting()) ? ['actions_menu' => true] : []),
+            'ui' => $this->ui(),
             'per_page' => $this->perPage,
-            ...($this->perPageOptions === null ? [] : ['per_page_options' => $this->perPageOptions]),
             ...($this->refresh === null ? [] : ['refresh' => $this->refresh]),
             ...($this->paginated ? [] : ['paginated' => false]),
             ...($this->defaultSort === null ? [] : ['default_sort' => $this->defaultSort]),

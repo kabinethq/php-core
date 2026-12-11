@@ -371,10 +371,10 @@ final class Kabinet
         return $resource->viewableBy($user) ? $resource : throw new HttpError(403);
     }
 
-    /** @return list<array{name: string, label: string, group?: list<string>, icon?: string}> the menu: only resources `user` may open */
+    /** @return list<array{name: string, label: string, icon?: string}> the menu: only resources `user` may open */
     public function links(object $user): array
     {
-        return array_map(fn (Resource $resource) => self::menuItem($resource::NAME, $resource::label(), $resource::group(), $resource::ICON), $this->viewable($user));
+        return array_map(fn (Resource $resource) => self::menuItem($resource::NAME, $resource::label(), $resource::ICON), $this->viewable($user));
     }
 
     /** @return list<\Kabinet\Resource> the resources `user` may open, in menu order */
@@ -430,18 +430,18 @@ final class Kabinet
         return $resource->viewableBy($user) && $metric->allows($user);
     }
 
-    /** @return list<array{name: string, label: string, group?: list<string>, icon?: string}> the pages `user` may open */
+    /** @return list<array{name: string, label: string, icon?: string}> the pages `user` may open */
     public function pageLinks(object $user): array
     {
         $allowed = array_filter($this->pages, fn (Page $page) => $this->opens($page, $user));
 
-        return array_values(array_map(fn (Page $page) => self::menuItem($page::NAME, $page::label(), $page::group(), $page::ICON), $allowed));
+        return array_values(array_map(fn (Page $page) => self::menuItem($page::NAME, $page::label(), $page::ICON), $allowed));
     }
 
-    /** A menu entry: `group` and `icon` only when it has them. */
-    private static function menuItem(string $name, string $label, array $group, ?string $icon): array
+    /** What the user may open: `icon` only when it has one. The menu's groups are in `menu`. */
+    private static function menuItem(string $name, string $label, ?string $icon): array
     {
-        return ['name' => $name, 'label' => $label, ...($group === [] ? [] : ['group' => $group]), ...($icon === null ? [] : ['icon' => $icon])];
+        return ['name' => $name, 'label' => $label, ...($icon === null ? [] : ['icon' => $icon])];
     }
 
     /**
@@ -684,11 +684,11 @@ final class Kabinet
         if (isset($block['record_filter']) && ! in_array('record_filter', $allowed, true)) {
             $fail('`record_filter` belongs only on a resource\'s view and edit pages');
         }
-        if (isset($block['form_mode']) && ! in_array($block['form_mode'], ['page', 'modal', 'drawer'], true)) {
-            $fail("form mode `{$block['form_mode']}` is not `page`, `modal` or `drawer`");
+        if (isset($block['open']['form']) && ! in_array($block['open']['form'], ['page', 'modal', 'drawer'], true)) {
+            $fail("form mode `{$block['open']['form']}` is not `page`, `modal` or `drawer`");
         }
-        if (isset($block['view_mode']) && ! in_array($block['view_mode'], ['page', 'modal', 'drawer'], true)) {
-            $fail("view mode `{$block['view_mode']}` is not `page`, `modal` or `drawer`");
+        if (isset($block['open']['view']) && ! in_array($block['open']['view'], ['page', 'modal', 'drawer'], true)) {
+            $fail("view mode `{$block['open']['view']}` is not `page`, `modal` or `drawer`");
         }
         if ($block['type'] === 'infolist' && $resource->infolist() === null) {
             $fail("resource `{$block['resource']}` has no infolist");

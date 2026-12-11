@@ -17,14 +17,14 @@ final class ButtonsTest extends TestCase
     {
         $schema = Action::record('send', fn () => null)->icon('send')->button('icon')->schema('suppliers', new \stdClass);
         $this->assertSame('send', $schema['icon']);
-        $this->assertSame('icon', $schema['button']);
+        $this->assertSame('icon', $schema['display']['show']);
     }
 
     public function test_an_action_without_them_leaves_both_out(): void
     {
         $schema = Action::record('send', fn () => null)->schema('suppliers', new \stdClass);
         $this->assertArrayNotHasKey('icon', $schema);
-        $this->assertArrayNotHasKey('button', $schema);
+        $this->assertArrayNotHasKey('display', $schema);
     }
 
     public function test_the_panel_buttons_setting(): void
@@ -42,8 +42,8 @@ final class ButtonsTest extends TestCase
 
     public function test_a_record_action_says_where_it_shows(): void
     {
-        $this->assertArrayNotHasKey('show_on', Action::record('send', fn () => null)->schema('suppliers', new \stdClass));
-        $this->assertSame(['view', 'edit'], Action::record('send', fn () => null)->showOn('view', 'edit', 'view')->schema('suppliers', new \stdClass)['show_on']);
+        $this->assertArrayNotHasKey('display', Action::record('send', fn () => null)->schema('suppliers', new \stdClass));
+        $this->assertSame(['view', 'edit'], Action::record('send', fn () => null)->showOn('view', 'edit', 'view')->schema('suppliers', new \stdClass)['display']['on']);
 
         $this->expectException(\InvalidArgumentException::class);
         Action::record('send', fn () => null)->showOn('index');

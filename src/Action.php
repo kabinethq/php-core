@@ -376,8 +376,9 @@ final class Action
     public function schema(string $resource, object $user): array
     {
         $schema = ['name' => $this->name, 'label' => $this->label, 'target' => $this->target];
-        if ($this->group !== null) {
-            $schema['group'] = $this->group;
+        $display = array_filter(['show' => $this->button, 'group' => $this->group, 'on' => $this->showOn], fn ($value) => $value !== null);
+        if ($display !== []) {
+            $schema['display'] = $display;
         }
         if ($this->destructive) {
             $schema['destructive'] = true;
@@ -385,14 +386,8 @@ final class Action
         if ($this->icon !== null) {
             $schema['icon'] = $this->icon;
         }
-        if ($this->button !== null) {
-            $schema['button'] = $this->button;
-        }
         if ($this->confirm !== null) {
             $schema['confirm'] = $this->confirm;
-        }
-        if ($this->showOn !== null) {
-            $schema['show_on'] = $this->showOn;
         }
         if ($this->queued) {
             $schema['queued'] = true;

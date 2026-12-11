@@ -105,10 +105,8 @@ final class Api
             ],
             ...($infolist === null ? [] : ['infolist' => $infolist->schema()]),
             'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
-            'form_mode' => $resource::FORM_MODE,
-            ...($resource::VIEW_MODE === null ? [] : ['view_mode' => $resource::VIEW_MODE]),
-            ...self::recordPages($resource),
-            'pages' => array_map(fn (array $blocks) => $this->kabinet->layout($blocks, $user, $resource), $resource->extendedPages()),
+            'open' => ['form' => $resource::FORM_MODE, ...($resource::VIEW_MODE === null ? [] : ['view' => $resource::VIEW_MODE])],
+            'pages' => $this->resourcePages($resource, $user),
             ...$this->kabinet->schemaExtras($resource, $user),
         ]);
     }
@@ -215,7 +213,7 @@ final class Api
             'meta' => [
                 'page' => $table->isPaginated() ? $list->page : 1,
                 'per_page' => $perPage,
-                'total' => $total,
+                'filtered' => $total,
                 'last_page' => max((int) ceil($total / $perPage), 1),
             ],
             // An object even when empty: the protocol's `summaries` is a map.
@@ -746,12 +744,16 @@ final class Api
      * do to it (`can`, §16.1, with the record actions they may run on it now) and its `version`. A
      * deleted record says so (`trashed`) and may only be restored or purged; a live one looks as it always has.
      */
-    /** The resource's record pages for its schema, by name with their labels; nothing without any. */
-    private static function recordPages(Resource $resource): array
+    /** The resource's block trees: index, create, edit and view, and its record pages under `record`. */
+    private function resourcePages(Resource $resource, object $user): array
     {
-        $pages = array_map(fn ($page) => ['name' => $page->name, 'label' => $page->label], array_values($resource->recordPagesByName()));
+        $trees = array_map(fn (array $blocks) => $this->kabinet->layout($blocks, $user, $resource), $resource->extendedPages());
+        $record = array_map(
+            fn ($page) => ['name' => $page->name, 'label' => $page->label, 'layout' => $trees[$page->name]],
+            array_values($resource->recordPagesByName()),
+        );
 
-        return $pages === [] ? [] : ['record_pages' => $pages];
+        return [...array_diff_key($trees, $resource->recordPagesByName()), ...($record === [] ? [] : ['record' => $record])];
     }
 
     private static function withAbilities(Resource $resource, object $user, object $record, array $data, ?string $title = null): array

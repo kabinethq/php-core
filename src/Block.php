@@ -62,7 +62,8 @@ final class Block
         return self::omitNull([
             'type' => 'table', 'id' => $id, 'resource' => $resource, 'master' => $master,
             'filters' => $filters, 'actions' => $actions, 'record_filter' => $recordFilter,
-            'form_mode' => $formMode, 'view_mode' => $viewMode, 'columns' => $columns,
+            'open' => $formMode === null && $viewMode === null ? null : self::omitNull(['form' => $formMode, 'view' => $viewMode]),
+            'columns' => $columns,
         ]);
     }
 
