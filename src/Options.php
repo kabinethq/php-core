@@ -28,6 +28,21 @@ final class Options
     }
 
     /**
+     * A stored value as an option's value: a string, as the schema's options are, so an int column's `1` matches `"1"`.
+     */
+    public static function value(mixed $value): mixed
+    {
+        if ($value instanceof BackedEnum) {
+            return (string) $value->value;
+        }
+        if ($value instanceof \JsonSerializable) {
+            $value = $value->jsonSerialize();
+        }
+
+        return is_int($value) || is_float($value) ? (string) $value : $value;
+    }
+
+    /**
      * Every option's value as the client sends it back, in a query string or a JSON body.
      *
      * @param  array<string|int, string>|class-string<BackedEnum&HasLabel>  $options

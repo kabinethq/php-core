@@ -58,4 +58,9 @@ class Select extends Field
     {
         return is_string($value) || is_int($value);
     }
+
+    public function present(mixed $value): mixed
+    {
+        return Options::value(parent::present($value));
+    }
 }

@@ -27,4 +27,9 @@ class BadgeEntry extends Entry
 
         return $schema;
     }
+
+    public function present(mixed $value): mixed
+    {
+        return Options::value(parent::present($value));
+    }
 }

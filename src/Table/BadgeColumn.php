@@ -27,4 +27,9 @@ class BadgeColumn extends Column
 
         return $schema;
     }
+
+    public function present(mixed $value): mixed
+    {
+        return Options::value(parent::present($value));
+    }
 }
