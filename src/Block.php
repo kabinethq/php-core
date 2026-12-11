@@ -58,12 +58,13 @@ final class Block
         ?string $formMode = null,
         ?string $viewMode = null,
         ?array $columns = null,
+        string|false|null $heading = null,
     ): array {
         return self::omitNull([
             'type' => 'table', 'id' => $id, 'resource' => $resource, 'master' => $master,
             'filters' => $filters, 'actions' => $actions, 'record_filter' => $recordFilter,
             'open' => $formMode === null && $viewMode === null ? null : self::omitNull(['form' => $formMode, 'view' => $viewMode]),
-            'columns' => $columns,
+            'columns' => $columns, 'heading' => $heading,
         ]);
     }
 
@@ -72,9 +73,9 @@ final class Block
      * has-many (or morph-many), or many-to-many with attach and detach. Only on a resource's view and
      * edit pages; the relation's model is `resource`'s.
      */
-    public static function relation(string $relation, string $resource, ?array $filters = null, ?array $actions = null, ?string $formMode = null, ?string $viewMode = null, ?array $columns = null): array
+    public static function relation(string $relation, string $resource, ?array $filters = null, ?array $actions = null, ?string $formMode = null, ?string $viewMode = null, ?array $columns = null, string|false|null $heading = null): array
     {
-        return [...self::table($resource, $filters, $actions, formMode: $formMode, viewMode: $viewMode, columns: $columns), 'relation' => ['name' => $relation]];
+        return [...self::table($resource, $filters, $actions, formMode: $formMode, viewMode: $viewMode, columns: $columns, heading: $heading), 'relation' => ['name' => $relation]];
     }
 
     /** A detail's link: the key of the row selected in table `block` goes into its `filter[filter]`. */

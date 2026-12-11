@@ -39,6 +39,8 @@ final class Backend
     /** The bootstrap's `buttons` (`buttons`): how the panel's buttons show; null, the frontend's default (both). */
     private static ?string $buttons = null;
 
+    private static string $headings = 'plain';
+
     /** Tables' filters behind a Filters button unless a table says (`Table::filtersDropdown`). */
     private static bool $filtersDropdown = false;
 
@@ -192,6 +194,25 @@ final class Backend
         }
 
         return array_values(array_unique($buttons));
+    }
+
+    /**
+     * How cards show their heading: `plain`, a title over the card's toolbar, or `bar`, a strip across its top
+     * with the card's actions at its right.
+     *
+     * @internal the adapter's, at boot
+     */
+    public static function headings(string $style): void
+    {
+        if (! in_array($style, ['plain', 'bar'], true)) {
+            throw new LogicException("Headings `{$style}`: expected `plain` or `bar`.");
+        }
+        self::$headings = $style;
+    }
+
+    public static function headingsSetting(): string
+    {
+        return self::$headings;
     }
 
     public static function buttonsSetting(): ?string

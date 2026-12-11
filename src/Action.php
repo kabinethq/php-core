@@ -35,6 +35,8 @@ final class Action
 
     private ?string $group = null;
 
+    private bool $inMenu = false;
+
     private bool $queued = false;
 
     private bool $together = false;
@@ -238,6 +240,14 @@ final class Action
         return $this;
     }
 
+    /** Its button goes in the `⋯` menu where it shows (a card's header, a bulk bar), not out on its own. */
+    public function inMenu(): self
+    {
+        $this->inMenu = true;
+
+        return $this;
+    }
+
     /** An icon on its button: a name in the frontend's registry (Lucide's, such as `send`). */
     public function icon(string $name): self
     {
@@ -376,7 +386,7 @@ final class Action
     public function schema(string $resource, object $user): array
     {
         $schema = ['name' => $this->name, 'label' => $this->label, 'target' => $this->target];
-        $display = array_filter(['show' => $this->button, 'group' => $this->group, 'on' => $this->showOn], fn ($value) => $value !== null);
+        $display = array_filter(['show' => $this->button, 'group' => $this->group, 'menu' => $this->inMenu ?: null, 'on' => $this->showOn], fn ($value) => $value !== null);
         if ($display !== []) {
             $schema['display'] = $display;
         }

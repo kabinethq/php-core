@@ -10,6 +10,7 @@ final class ButtonsTest extends TestCase
     protected function tearDown(): void
     {
         Backend::buttons(null);
+        Backend::headings('plain');
         parent::tearDown();
     }
 
@@ -32,6 +33,23 @@ final class ButtonsTest extends TestCase
         $this->assertNull(Backend::buttonsSetting());
         Backend::buttons('label');
         $this->assertSame('label', Backend::buttonsSetting());
+    }
+
+    public function test_an_action_in_the_menu(): void
+    {
+        $this->assertSame(['menu' => true], Action::standalone('export', fn () => null)->inMenu()->schema('suppliers', new \stdClass)['display']);
+    }
+
+    public function test_the_panel_headings_setting_and_a_table_s_own_heading(): void
+    {
+        $this->assertSame('plain', Backend::headingsSetting());
+        Backend::headings('bar');
+        $this->assertSame('bar', Backend::headingsSetting());
+        $this->assertFalse(\Kabinet\Block::table('products', heading: false)['heading']);
+        $this->assertSame('Logins', \Kabinet\Block::relation('logins', 'logins', heading: 'Logins')['heading']);
+        $this->assertArrayNotHasKey('heading', \Kabinet\Block::table('products'));
+        $this->expectException(\LogicException::class);
+        Backend::headings('strip');
     }
 
     public function test_an_unknown_show_is_refused(): void

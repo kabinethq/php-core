@@ -65,6 +65,7 @@ final class Api
             'menu' => $this->kabinet->menuFor($user),
             'theme' => Backend::themeSettings(),
             ...(Backend::buttonsSetting() !== null ? ['buttons' => Backend::buttonsSetting()] : []),
+            ...(Backend::headingsSetting() === 'bar' ? ['headings' => 'bar'] : []),
             ...(Backend::timezoneSetting() !== null ? ['timezone' => Backend::timezoneSetting()] : []),
             ...(Backend::brandSetting() !== [] ? ['brand' => Backend::brandSetting()] : []),
             ...(Backend::pluginOptionsSetting() !== [] ? ['plugins' => Backend::pluginOptionsSetting()] : []),
