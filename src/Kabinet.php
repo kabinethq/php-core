@@ -570,7 +570,10 @@ final class Kabinet
         $child::MODEL === $many['model'] || $fail("relation `{$name}` holds {$many['model']}, not resource `{$block['resource']}`'s ".($child::MODEL ?: 'records'));
         $known = $this->relations[$owner::NAME][$name]['resource'] ?? $block['resource'];
         $known === $block['resource'] || $fail("relation `{$name}` is already listed by resource `{$known}`");
-        $this->relations[$owner::NAME][$name] = ['resource' => $block['resource'], 'links' => $many['links'], 'foreign_key' => $many['foreign_key']];
+        $this->relations[$owner::NAME][$name] = [
+            'resource' => $block['resource'], 'links' => $many['links'], 'foreign_key' => $many['foreign_key'],
+            'keys' => $many['keys'] ?? array_filter([$many['foreign_key']]),
+        ];
     }
 
     /**
@@ -606,7 +609,7 @@ final class Kabinet
     private function validateGrids(array $blocks, string $where): void
     {
         foreach ($blocks as $block) {
-            $columns = $block['columns'] ?? null;
+            $columns = $block['type'] === 'grid' ? ($block['columns'] ?? null) : null;
             $inRange = fn ($n) => is_int($n) && $n >= 1 && $n <= 12;
             if (is_array($columns)) {
                 count($columns) === count($block['children']) || self::fail($where, 'a grid needs one weight per child', $block);
@@ -686,6 +689,13 @@ final class Kabinet
             $fail("resource `{$block['resource']}` has no infolist");
         }
 
+        if ($block['type'] === 'table' && isset($block['columns'])) {
+            $block['columns'] === [] && $fail('`columns` names at least one column');
+            foreach (array_diff($block['columns'], $resource->extendedTable()->columnKeys()) as $key) {
+                $fail("no column `{$key}` in resource `{$block['resource']}`'s table");
+            }
+        }
+
         $actions = array_map(fn (Action $action) => $action->name, $resource->allActions());
         foreach (array_diff($block['actions'] ?? $block['names'] ?? [], $actions) as $name) {
             $fail("no action `{$name}` in resource `{$block['resource']}`");
@@ -763,6 +773,11 @@ final class Kabinet
         if (isset($block['relation'])) {
             $link = $this->relations[$owner::NAME][$block['relation']['name']];
             $block['relation'] += array_filter(['kind' => $link['links'] ? 'many_to_many' : 'has_many', 'foreign_key' => $link['foreign_key']]);
+            // Every row is the page record's: the columns that only say so are noise.
+            $columns = $resource->extendedTable()->columnKeys();
+            if (! isset($block['columns']) && array_intersect($columns, $link['keys']) !== []) {
+                $block['columns'] = array_values(array_diff($columns, $link['keys']));
+            }
         }
 
         return $block;

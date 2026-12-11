@@ -13,9 +13,11 @@ interface Relations
     /**
      * What to-many relation `relation` of `model` is, from the model's own metadata, or null when it is none:
      * the related model; whether it links existing records (many-to-many) or owns them (has-many, morph-many);
-     * and for has-many, the related model's attribute holding the owner's key.
+     * for has-many, the related model's attribute holding the owner's key; and optionally `keys`, the related model's
+     * attributes that only say whose record it is (a morph's type and id), which a relation manager leaves out of its
+     * columns; without it, the foreign key.
      *
-     * @return array{model: class-string, links: bool, foreign_key: ?string}|null
+     * @return array{model: class-string, links: bool, foreign_key: ?string, keys?: list<string>}|null
      */
     public function many(string $model, string $relation): ?array;
 

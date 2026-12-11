@@ -36,6 +36,14 @@ class Repeater extends Field
         return $this->fields;
     }
 
+    /** A row's fields on one line, like a table's, their labels once above the rows; stacked again on a narrow screen. */
+    public function inline(bool $inline = true): static
+    {
+        unset($this->props['inline']);
+
+        return $inline ? $this->prop('inline', true) : $this;
+    }
+
     public function minItems(int $min): static
     {
         $this->rules[] = Rule::of(fn (mixed $rows) => count($rows ?? []) >= $min ? null : 'The :attribute field must have at least :min items.', ['min' => $min]);
