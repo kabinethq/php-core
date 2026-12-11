@@ -83,7 +83,7 @@ final class SourcesTest extends TestCase
         $list = $api->index($this->request(['filter' => ['paid' => 'true'], 'sort' => '-total']), 'report')->data;
         $this->assertEquals([(object) ['customer' => 'Ann', 'total' => 30], (object) ['customer' => 'Bob', 'total' => 20]], array_column($list['data'], 'values'));
         $this->assertSame([['values'], ['values']], array_map(array_keys(...), $list['data']), 'no id, version or can');
-        $this->assertSame(['page' => 1, 'per_page' => 2, 'filtered' => 2, 'last_page' => 1], $list['meta']);
+        $this->assertSame(['page' => 1, 'per_page' => 2, 'filtered' => 2, 'last_page' => 1, 'total' => 2], $list['meta']);
         $this->assertTrue(Report::$paid, 'the source got the filter as a bool');
     }
 

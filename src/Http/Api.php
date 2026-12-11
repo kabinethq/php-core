@@ -198,6 +198,10 @@ final class Api
         $resource = $this->kabinet->get($resource, $user);
         $table = $resource->extendedTable()->for($user);
         $list = $this->kabinet->within($resource, ListQuery::of($request->query), $user);
+        // Every record while filters or a search narrow the list; asked first, so the list's own query is the last.
+        $all = $table->countsTotal() && (($list->search ?? '') !== '' || $list->filter !== [])
+            ? $resource->list($user, new ListQuery(1, 1, via: $list->via, parent: $list->parent, relation: $list->relation))->total
+            : null;
         $page = $resource->list($user, $list);
         $rows = $resource->rows($table, $page->records, $user);
         $keyed = $resource->source() instanceof Finds;
@@ -216,6 +220,7 @@ final class Api
                 'per_page' => $perPage,
                 'filtered' => $total,
                 'last_page' => max((int) ceil($total / $perPage), 1),
+                ...($all === null ? [] : ['total' => $all]),
             ],
             // An object even when empty: the protocol's `summaries` is a map.
             'summaries' => (object) $page->summaries,

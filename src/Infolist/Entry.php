@@ -36,6 +36,14 @@ abstract class Entry
         return $this;
     }
 
+    /** A button next to the value copies it as shown. */
+    public function copyable(): static
+    {
+        $this->props['copyable'] = true;
+
+        return $this;
+    }
+
     /** The relationship a dotted key reads through, such as `category` for `category.name`. */
     public function relationship(): ?Relationship
     {

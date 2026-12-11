@@ -61,6 +61,12 @@ abstract class Column
         return $this->prop('width', $width);
     }
 
+    /** A button next to the value copies it as shown. */
+    public function copyable(): static
+    {
+        return $this->prop('copyable', true);
+    }
+
     /** The user may hide the column, or with `hidden` show it, in the table's settings; the choice stays in the browser. */
     public function toggleable(bool $hidden = false): static
     {

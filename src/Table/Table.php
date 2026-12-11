@@ -36,6 +36,8 @@ final class Table
 
     private bool $paginated = true;
 
+    private bool $countsTotal = true;
+
     private bool $searchable = true;
 
     /** @var (Closure(object, string): void)|null */
@@ -238,6 +240,19 @@ final class Table
     public function isPaginated(): bool
     {
         return $this->paginated;
+    }
+
+    /** While filters or a search narrow the list, it also counts every record (`meta.total`): one more query. */
+    public function countTotal(bool $count = true): self
+    {
+        $this->countsTotal = $count;
+
+        return $this;
+    }
+
+    public function countsTotal(): bool
+    {
+        return $this->countsTotal;
     }
 
     /** The page size `list` asks for, or the table's own; null for a table without pages. */
