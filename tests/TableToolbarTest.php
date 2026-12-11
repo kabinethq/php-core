@@ -25,8 +25,8 @@ final class TableToolbarTest extends TestCase
 
     public function test_filters_drop_down_as_the_table_says_or_else_as_the_panel_does(): void
     {
-        $menu = fn (Table $table) => $table->schema('suppliers')['ui']['filters']['menu'];
-        $this->assertFalse($menu(Table::make()));
+        $menu = fn (Table $table) => $table->schema('suppliers')['ui']['filters']['menu'] ?? null;
+        $this->assertNull($menu(Table::make()));
         $this->assertTrue($menu(Table::make()->filtersDropdown()));
 
         Backend::tables(['filters' => ['menu' => true]]);
@@ -68,8 +68,9 @@ final class TableToolbarTest extends TestCase
     public function test_the_look_is_the_table_s_own_or_else_the_panel_s(): void
     {
         $ui = fn (Table $table) => $table->schema('suppliers')['ui'];
-        $this->assertSame(['menu' => false, 'label' => true, 'count' => true, 'chips' => true], $ui(Table::make())['filters']);
-        $this->assertSame(['menu' => false, 'label' => false, 'count' => true, 'chips' => false], $ui(Table::make()->filterDisplay(label: false, chips: false))['filters']);
+        // What neither sets is left to the theme.
+        $this->assertSame(['search' => false, 'per_page_options' => [10, 25, 50, 100]], $ui(Table::make()));
+        $this->assertSame(['label' => false, 'chips' => false], $ui(Table::make()->filterDisplay(label: false, chips: false))['filters']);
         $this->assertSame('compact', $ui(Table::make()->density('compact'))['density']);
         $this->assertSame(['header' => true, 'column' => true], $ui(Table::make()->sticky(column: true))['sticky']);
 
@@ -78,7 +79,7 @@ final class TableToolbarTest extends TestCase
         $this->assertSame(25, $schema['per_page']);
         $this->assertSame([10, 25, 50, 100], $schema['ui']['per_page_options']);
         $this->assertSame('compact', $schema['ui']['density']);
-        $this->assertSame(['header' => true, 'column' => false], $schema['ui']['sticky']);
+        $this->assertSame(['header' => true], $schema['ui']['sticky']);
         $this->assertFalse($schema['ui']['filters']['count']);
         // A size of its own joins the panel's.
         $this->assertSame([10, 20, 25, 50, 100], Table::make()->perPage(20)->schema('suppliers')['ui']['per_page_options']);

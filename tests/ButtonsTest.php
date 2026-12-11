@@ -10,7 +10,7 @@ final class ButtonsTest extends TestCase
     protected function tearDown(): void
     {
         Backend::buttons(null);
-        Backend::headings('plain');
+        Backend::headings(null);
         parent::tearDown();
     }
 
@@ -42,7 +42,7 @@ final class ButtonsTest extends TestCase
 
     public function test_the_panel_headings_setting_and_a_table_s_own_heading(): void
     {
-        $this->assertSame('plain', Backend::headingsSetting());
+        $this->assertNull(Backend::headingsSetting());
         Backend::headings('bar');
         $this->assertSame('bar', Backend::headingsSetting());
         $this->assertFalse(\Kabinet\Block::table('products', heading: false)['heading']);

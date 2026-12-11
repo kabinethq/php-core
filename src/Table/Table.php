@@ -288,23 +288,26 @@ final class Table
         return [$perPage, $sizes];
     }
 
-    /** How the table looks, the panel's defaults resolved: the schema's `ui`. */
+    /** How the table looks, the panel's settings under the table's own: the schema's `ui`. What neither sets is left
+     * out, for the theme or the frontend to decide. */
     private function ui(): array
     {
         $panel = Backend::tablesSetting();
         $buttons = $this->actionsColumn ?? $panel['actions']['column'];
 
-        return [
+        $set = fn (array $look) => array_filter($look, fn ($value) => $value !== null && $value !== []);
+
+        return $set([
             'search' => $this->hasSearchBox(),
-            'filters' => array_replace($panel['filters'], $this->filterDisplay, ['menu' => $this->filtersDropdown ?? $panel['filters']['menu']]),
+            'filters' => $set([...$panel['filters'], ...$this->filterDisplay, 'menu' => $this->filtersDropdown ?? $panel['filters']['menu']]),
             ...($buttons === false ? [] : ['actions' => [
                 'column' => $buttons,
                 'menu' => $this->actionsColumn !== null ? $this->actionsMenu : $panel['actions']['menu'],
             ]]),
             ...($this->paginated ? ['per_page_options' => $this->sizes()[1]] : []),
             'density' => $this->density ?? $panel['density'],
-            'sticky' => $this->sticky ?? $panel['sticky'],
-        ];
+            'sticky' => $set($this->sticky ?? $panel['sticky']),
+        ]);
     }
 
     /** `resource` locates the options endpoint of relationship filters. */

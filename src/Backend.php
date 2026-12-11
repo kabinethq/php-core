@@ -39,7 +39,8 @@ final class Backend
     /** The bootstrap's `buttons` (`buttons`): how the panel's buttons show; null, the frontend's default (both). */
     private static ?string $buttons = null;
 
-    private static string $headings = 'plain';
+    /** The bootstrap's `headings`; null, the theme's default (else `plain`). */
+    private static ?string $headings = null;
 
     /** Every table's look unless it says its own: `tables()`, checked. */
     private static array $tables = self::TABLES;
@@ -47,9 +48,11 @@ final class Backend
     private const TABLES = [
         'per_page' => 10,
         'per_page_options' => [10, 25, 50, 100],
-        'density' => 'normal',
-        'sticky' => ['header' => false, 'column' => false],
-        'filters' => ['menu' => false, 'label' => true, 'count' => true, 'chips' => true],
+        // The look: null leaves it to the theme, else the frontend (normal, not sticky, filters in the bar, with
+        // label, count and chips).
+        'density' => null,
+        'sticky' => ['header' => null, 'column' => null],
+        'filters' => ['menu' => null, 'label' => null, 'count' => null, 'chips' => null],
         'actions' => ['column' => false, 'menu' => false],
     ];
 
@@ -172,7 +175,7 @@ final class Backend
         $tables['per_page_options'] = $settings['per_page_options'] ?? self::TABLES['per_page_options'];
         $tables['actions']['column'] = self::actionButtons($settings['actions']['column'] ?? false);
         self::pageSizes($tables['per_page'], $tables['per_page_options'], 'Tables');
-        in_array($tables['density'], ['normal', 'compact'], true)
+        in_array($tables['density'], [null, 'normal', 'compact'], true)
             || throw new LogicException("Tables' density `{$tables['density']}`: expected `normal` or `compact`.");
         self::$tables = $tables;
     }
@@ -211,15 +214,15 @@ final class Backend
      *
      * @internal the adapter's, at boot
      */
-    public static function headings(string $style): void
+    public static function headings(?string $style): void
     {
-        if (! in_array($style, ['plain', 'bar'], true)) {
+        if (! in_array($style, [null, 'plain', 'bar'], true)) {
             throw new LogicException("Headings `{$style}`: expected `plain` or `bar`.");
         }
         self::$headings = $style;
     }
 
-    public static function headingsSetting(): string
+    public static function headingsSetting(): ?string
     {
         return self::$headings;
     }
