@@ -482,7 +482,7 @@ final class Kabinet
                     'create' => ['form'],
                     'view' => ['infolist', 'actions', 'record_filter', 'relation'],
                     'edit' => ['form', 'actions', 'record_filter', 'relation'],
-                    default => [],
+                    default => isset($resource->recordPagesByName()[$screen]) ? ['infolist', 'actions', 'record_filter', 'relation'] : [],
                 };
                 $this->validateTree($blocks, "Resource `{$name}` page `{$screen}`", $allowed, $resource);
             }

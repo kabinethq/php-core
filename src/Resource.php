@@ -182,7 +182,33 @@ abstract class Resource
     /** `pages` with the blocks modules add at the end of theirs. */
     public function extendedPages(): array
     {
-        return ($this->extension ?? new Extension)->onPages('Resource `'.static::NAME.'`', $this->pages(...));
+        return ($this->extension ?? new Extension)->onPages('Resource `'.static::NAME.'`', fn () => [
+            ...$this->pages(),
+            ...array_map(fn (RecordPage $page) => $page->blocks, $this->recordPagesByName()),
+        ]);
+    }
+
+    /**
+     * The record's pages besides view and edit (`RecordPage`), such as
+     * `[RecordPage::make('finance', 'Finances', [Block::infolist(self::NAME), Block::relation(…)])]`.
+     *
+     * @return list<RecordPage>
+     */
+    public function recordPages(): array
+    {
+        return [];
+    }
+
+    /** @return array<string, RecordPage> */
+    public function recordPagesByName(): array
+    {
+        $pages = [];
+        foreach ($this->recordPages() as $page) {
+            isset($pages[$page->name]) && throw new LogicException('Resource `'.static::NAME."`: record page `{$page->name}` is there twice.");
+            $pages[$page->name] = $page;
+        }
+
+        return $pages;
     }
 
     /**

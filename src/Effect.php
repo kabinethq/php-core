@@ -21,10 +21,13 @@ final class Effect implements JsonSerializable
         return new self(['type' => 'message', 'message' => $message]);
     }
 
-    /** Opens `record` of resource `resource`: its view page if it has one, its form otherwise. */
-    public static function open(string $resource, object $record): self
+    /**
+     * Opens `record` of resource `resource`: its view page if it has one, its form otherwise; or its record page
+     * `page` (`Resource::recordPages`).
+     */
+    public static function open(string $resource, object $record, ?string $page = null): self
     {
-        return new self(['type' => 'open', 'resource' => $resource, 'record' => Key::of($record)]);
+        return new self(['type' => 'open', 'resource' => $resource, 'record' => Key::of($record), ...($page === null ? [] : ['page' => $page])]);
     }
 
     /**

@@ -62,6 +62,7 @@ final class Infolist
     {
         $values = [];
         $display = [];
+        $urls = [];
         foreach ($this->entries as $entry) {
             $relationship = $entry->relationship();
             $morph = $entry->morphTo();
@@ -81,9 +82,13 @@ final class Infolist
             if ($text !== null) {
                 $display[$entry->key] = $text;
             }
+            $url = $entry->urlOf($record);
+            if ($url !== null) {
+                $urls[$entry->key] = $url;
+            }
         }
 
-        return ['values' => $values, ...($display === [] ? [] : ['display' => $display])];
+        return ['values' => $values, ...($display === [] ? [] : ['display' => $display]), ...($urls === [] ? [] : ['urls' => $urls])];
     }
 
     /** The startup check: each entry shows what a field or column of the resource shows; `where` names the infolist. */

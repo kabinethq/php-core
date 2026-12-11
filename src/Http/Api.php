@@ -105,6 +105,7 @@ final class Api
             'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
             'form_mode' => $resource::FORM_MODE,
             ...($resource::VIEW_MODE === null ? [] : ['view_mode' => $resource::VIEW_MODE]),
+            ...self::recordPages($resource),
             'pages' => array_map(fn (array $blocks) => $this->kabinet->layout($blocks, $user, $resource), $resource->extendedPages()),
             ...$this->kabinet->schemaExtras($resource, $user),
         ]);
@@ -204,14 +205,21 @@ final class Api
         return $this->kabinet->serveRecordRoute($route, $request, $resource, $id);
     }
 
-    /** The record as its view page shows it: the infolist's entries. A resource without one has no view page. */
+    /**
+     * The record as its view page shows it: the infolist's entries. A resource without one has no view page.
+     * `?page=`: as its record page shows it (`Resource::recordPages`), which may have no infolist.
+     */
     public function view(Request $request, string $resource, string $id): Response
     {
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
-        $infolist = $resource->infolistFor($user) ?? throw new HttpError(404);
+        $page = isset($request->query['page']) ? $resource->recordPagesByName()[(string) $request->query['page']] ?? throw new HttpError(404) : null;
+        $infolist = $resource->infolistFor($user);
+        $page === null && $infolist === null && throw new HttpError(404);
         $record = self::findScoped($resource, $user, $id);
-        $data = ['id' => $resource->key($record), ...$infolist->read($record, $resource->values($record), $user)];
+        $page === null || $page->allows($user, $record) || throw new HttpError(403);
+        $read = $infolist === null ? ['values' => []] : $infolist->read($record, $resource->values($record), $user);
+        $data = ['id' => $resource->key($record), ...$read];
 
         return Response::json(self::withAbilities($resource, $user, $record, $data));
     }
@@ -703,6 +711,14 @@ final class Api
      * do to it (`can`, §16.1, with the record actions they may run on it now) and its `version`. A
      * deleted record says so (`trashed`) and may only be restored or purged; a live one looks as it always has.
      */
+    /** The resource's record pages for its schema, by name with their labels; nothing without any. */
+    private static function recordPages(Resource $resource): array
+    {
+        $pages = array_map(fn ($page) => ['name' => $page->name, 'label' => $page->label], array_values($resource->recordPagesByName()));
+
+        return $pages === [] ? [] : ['record_pages' => $pages];
+    }
+
     private static function withAbilities(Resource $resource, object $user, object $record, array $data, ?string $title = null): array
     {
         $title ??= $resource->title($user, $record);

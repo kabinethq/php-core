@@ -394,6 +394,7 @@ final class Table
     {
         $row = [];
         $display = [];
+        $urls = [];
         foreach ($this->columns as $column) {
             $relationship = $column->relationship();
             if ($column->isComputed()) {
@@ -413,9 +414,13 @@ final class Table
             if ($text !== null) {
                 $display[$column->key] = $text;
             }
+            $url = $column->urlOf($record);
+            if ($url !== null) {
+                $urls[$column->key] = $url;
+            }
         }
 
-        return ['values' => $row, ...($display === [] ? [] : ['display' => $display])];
+        return ['values' => $row, ...($display === [] ? [] : ['display' => $display]), ...($urls === [] ? [] : ['urls' => $urls])];
     }
 
     /**

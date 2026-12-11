@@ -18,6 +18,11 @@ trait Presentation
 
     private ?Morph $morph = null;
 
+    /** @var (Closure(object): ?string)|null */
+    private ?Closure $url = null;
+
+    private bool $newTab = true;
+
     /**
      * The server's text for the value (`display`), which the client shows instead of it, such as
      * `fn (int $quantity) => $quantity === 0 ? 'Out of stock' : "{$quantity} in stock"`. The value itself
@@ -76,6 +81,34 @@ trait Presentation
     }
 
     /** The text for `value` of `record`, if it has one. */
+    /**
+     * Makes the value a link to what `url` gives for the record, in a new tab unless `newTab` is false, such as
+     * `fn (Client $client) => "mailto:{$client->email}"`: an `http(s)`, `mailto:` or `tel:` address, or one on
+     * this site (`/…`). Null: no link for that record.
+     *
+     * @param  Closure(object): ?string  $url  takes the record
+     */
+    public function url(Closure $url, bool $newTab = true): static
+    {
+        $this->url = $url;
+        $this->newTab = $newTab;
+
+        return $this;
+    }
+
+    /** The link for `record` (`url`), as the client gets it, or null. */
+    public function urlOf(object $record): ?array
+    {
+        $url = $this->url === null ? null : ($this->url)($record);
+        if ($url === null) {
+            return null;
+        }
+        preg_match('~^(https?://|mailto:|tel:|/(?!/))~i', $url)
+            || throw new \LogicException("`{$this->key}`: a link is an http(s), mailto: or tel: address or one on this site, not \"{$url}\".");
+
+        return ['url' => $url, 'new_tab' => $this->newTab];
+    }
+
     public function displayOf(mixed $value, object $record): ?string
     {
         $text = $this->display === null ? null : ($this->display)($value, $record);
