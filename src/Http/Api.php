@@ -66,6 +66,7 @@ final class Api
             'theme' => Backend::themeSettings(),
             ...(Backend::buttonsSetting() !== null ? ['buttons' => Backend::buttonsSetting()] : []),
             ...(Backend::timezoneSetting() !== null ? ['timezone' => Backend::timezoneSetting()] : []),
+            ...(Backend::brandSetting() !== [] ? ['brand' => Backend::brandSetting()] : []),
             'locale' => Backend::translator()->locale(),
             // Polling stays on even with a push: a dropped socket misses what was sent meanwhile.
             'notifications' => ['poll' => 30, 'realtime' => Backend::notifications()->realtime($user)],
@@ -133,7 +134,37 @@ final class Api
             'label' => $page::label(),
             ...($page::heading() === null ? [] : ['title' => $page::heading()]),
             'layout' => $this->kabinet->layout($page->layout(), $user),
+            ...self::pageActions($page, $user),
         ]);
+    }
+
+    /** @return array{actions?: list<array>} */
+    private static function pageActions(\Kabinet\Page $page, object $user): array
+    {
+        $actions = array_map(fn (Action $action) => $action->schema($page::NAME, $user), $page->actionsFor($user));
+
+        return $actions === [] ? [] : ['actions' => $actions];
+    }
+
+    /**
+     * A page's action (`Action::page`): `{ values? }`, validated, then run once in a transaction. The answer is
+     * `{ effect? }`, as a standalone action's. Only a user who may open the page runs it.
+     */
+    public function pageAction(Request $request, string $page, string $action): Response
+    {
+        $user = $request->user;
+        $page = $this->kabinet->getPage($page, $user);
+        $matching = array_filter($page->actions(), fn (Action $candidate) => $candidate->name === $action);
+        $action = reset($matching) ?: throw new HttpError(404);
+        $action->allows($user) || throw new HttpError(403);
+        $values = $action->accept(self::values(self::command($request, $action)), $user);
+        try {
+            $effect = $action->runOnPage($user, $values);
+        } catch (Throwable $failure) {
+            throw Action::refusal($failure) ?? $failure;
+        }
+
+        return Response::json($effect === null ? new stdClass : ['effect' => $effect]);
     }
 
     private static function perProtocol(array $schema): Response
@@ -389,6 +420,9 @@ final class Api
             throw new ValidationError(['all' => ['Too many records for one request: at most '.self::BULK_LIMIT.'. Narrow the list, or make the action queued.']]);
         }
         $ids = $all ? Key::all($matching) : $input['ids'];
+        if ($action->isTogether()) {
+            return Response::json($action->runTogether($resource, $user, $ids, $values));
+        }
         $result = new BulkResult(count($ids));
         // ponytail: one query and transaction per record, so all matching is O(rows) round trips;
         // batch the reads when lists outgrow a request's time limit (or queue the action).

@@ -454,6 +454,10 @@ final class Kabinet
     {
         foreach ($this->pages as $name => $page) {
             $this->validateTree($page->layout(), "Page `{$name}`", []);
+            foreach ($page->actions() as $action) {
+                $action->isOnPage() || throw new LogicException("Page `{$name}` action `{$action->name}`: a page's actions are `Action::page`.");
+                $action->validate("Page `{$name}`");
+            }
         }
         foreach ($this->resources as $name => $resource) {
             $resource->extendedForm()->validateDependencies("Resource `{$name}` form");
@@ -471,6 +475,7 @@ final class Kabinet
             }
             $resource->checkExtensions("Resource `{$name}`");
             foreach ($resource->allActions() as $action) {
+                $action->isOnPage() && throw new LogicException("Resource `{$name}` action `{$action->name}`: `Action::page` belongs on a page.");
                 $action->validate("Resource `{$name}`");
             }
             $resource->infolist()?->validate("Resource `{$name}` infolist", $resource->extendedForm(), $resource->extendedTable());

@@ -42,6 +42,22 @@ abstract class Page
     /** @return list<array> blocks from `Block` */
     abstract public function layout(): array;
 
+    /**
+     * Its actions, in its header: `Action::page(…)`, on no records.
+     *
+     * @return list<Action>
+     */
+    public function actions(): array
+    {
+        return [];
+    }
+
+    /** @return list<Action> the actions `user` may run on the page they opened */
+    public function actionsFor(object $user): array
+    {
+        return array_values(array_filter($this->actions(), fn (Action $action) => $action->allows($user)));
+    }
+
     /** Who may open the page: its menu entry and its schema. Everyone by default. */
     public function allows(object $user): bool
     {

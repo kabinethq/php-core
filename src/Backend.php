@@ -51,6 +51,9 @@ final class Backend
     /** The bootstrap's `timezone` (`timezone`): moments shown in it, unless a field names its own. */
     private static ?string $timezone = null;
 
+    /** @var array{name?: string, logo?: string} */
+    private static array $brand = [];
+
     /** The app's secret (`sign`): what makes a `signature` unguessable. */
     private static string $key = '';
 
@@ -201,6 +204,23 @@ final class Backend
         }
 
         return $show;
+    }
+
+    /**
+     * What the panel's header shows: its `name` (null: the page's title, the app's name) and a `logo`'s URL
+     * (null: the name as text). Without a call: the app's name.
+     *
+     * @internal the adapter's, at boot
+     */
+    public static function brand(?string $name, ?string $logo = null): void
+    {
+        self::$brand = array_filter(['name' => $name, 'logo' => $logo], fn (?string $value) => $value !== null && $value !== '');
+    }
+
+    /** @return array{name?: string, logo?: string} */
+    public static function brandSetting(): array
+    {
+        return self::$brand;
     }
 
     /**

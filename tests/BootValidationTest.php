@@ -2,6 +2,7 @@
 
 namespace Kabinet\Tests;
 
+use Kabinet\Action;
 use Kabinet\Block;
 use Kabinet\Form\FileUpload;
 use Kabinet\Form\Form;
@@ -128,6 +129,29 @@ final class BootValidationTest extends TestCase
         $this->expectExceptionMessage('NAME `home` is already registered.');
 
         (new Kabinet)->page($page::class)->page($page::class);
+    }
+
+    public function test_a_page_action_is_one_of_action_page(): void
+    {
+        $page = new class extends Page
+        {
+            public const NAME = 'tools';
+
+            public function layout(): array
+            {
+                return [];
+            }
+
+            public function actions(): array
+            {
+                return [Action::standalone('mail', fn () => null)];
+            }
+        };
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("Page `tools` action `mail`: a page's actions are `Action::page`.");
+
+        (new Kabinet)->page($page::class)->validate();
     }
 
     public function test_a_valid_panel_passes(): void

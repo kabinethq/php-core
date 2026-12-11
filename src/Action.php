@@ -5,6 +5,8 @@ namespace Kabinet;
 use Closure;
 use Kabinet\Form\Field;
 use Kabinet\Form\Form;
+use Kabinet\Form\MorphToSelect;
+use Kabinet\Form\RelationshipSelect;
 use Kabinet\Http\HttpError;
 use LogicException;
 use Throwable;
@@ -34,6 +36,11 @@ final class Action
     private ?string $group = null;
 
     private bool $queued = false;
+
+    private bool $together = false;
+
+    /** A page's action (`page`): no records, the handler takes the user and the values. */
+    private bool $onPage = false;
 
     private bool $destructive = false;
 
@@ -92,6 +99,24 @@ final class Action
     {
         // No record to check: whoever may list the records may run it, until `ability` asks for more.
         return (new self($name, self::STANDALONE, $handler))->ability('viewAny');
+    }
+
+    /**
+     * An action of a custom page (`Page::actions`), on no records at all, such as
+     * `Action::page('invite', fn ($user, $values) => Mail::to($values['email'])->send(new Invite))`.
+     * It may return an `Effect`. Who may run it: whoever may open the page, until `authorize` asks for more.
+     */
+    public static function page(string $name, Closure $handler): self
+    {
+        $action = new self($name, self::STANDALONE, $handler);
+        $action->onPage = true;
+
+        return $action;
+    }
+
+    public function isOnPage(): bool
+    {
+        return $this->onPage;
     }
 
     /**
@@ -262,6 +287,10 @@ final class Action
         if ($this->target === self::RECORD) {
             throw new LogicException("Action `{$this->name}`: only bulk and standalone actions can be queued.");
         }
+        // ponytail: a queued page action would need its own job; a page action that takes long dispatches one itself.
+        $this->onPage && throw new LogicException("Action `{$this->name}`: a page action can't be queued.");
+        // ponytail: a queued `together` would need its own job; a standalone action covers a list too long for a request.
+        $this->together && throw new LogicException("Action `{$this->name}`: a together action can't be queued.");
         $this->queued = true;
 
         return $this;
@@ -270,6 +299,62 @@ final class Action
     public function isQueued(): bool
     {
         return $this->queued;
+    }
+
+    /**
+     * Runs once on all the selected records, not on each: the handler gets
+     * `fn ($user, list<object> $records, array $values)`, such as one export of the selection. Each
+     * record is still found, in its state and authorized as for a bulk action; one that isn't is left
+     * out and counted as failed. One transaction: if the handler fails, every record fails. What it
+     * changes is the handler's own business, as for a standalone action: no `RecordChanged`.
+     */
+    public function together(): self
+    {
+        $this->target === self::BULK || throw new LogicException("Action `{$this->name}`: only a bulk action runs together.");
+        $this->queued && throw new LogicException("Action `{$this->name}`: a together action can't be queued.");
+        $this->together = true;
+
+        return $this;
+    }
+
+    public function isTogether(): bool
+    {
+        return $this->together;
+    }
+
+    /**
+     * Runs a `together` action on the records `ids` name, as `together` says.
+     *
+     * @param  list<string>  $ids
+     */
+    public function runTogether(Resource $resource, object $user, array $ids, array $values): BulkResult
+    {
+        $result = new BulkResult(count($ids));
+        $found = [];
+        foreach ($ids as $id) {
+            $record = $resource->find($user, $id);
+            $reason = $record === null ? 'not_found' : Trash::refusal($record, $this->trashed)
+                ?? (Backend::access()->allows($user, $this->ability, $record) ? null : 'forbidden');
+            $reason === null ? $found[] = [$id, $record] : $result->add($id, $reason);
+        }
+        if ($found === []) {
+            return $result;
+        }
+        try {
+            Backend::records()->transaction(fn () => ($this->handler)($user, array_column($found, 1), $values));
+            $reason = null;
+        } catch (Throwable $failure) {
+            $reason = self::refusal($failure)?->getMessage();
+            if ($reason === null) {
+                Backend::events()->report($failure);
+                $reason = 'error';
+            }
+        }
+        foreach ($found as [$id]) {
+            $result->add($id, $reason);
+        }
+
+        return $result;
     }
 
     /** Adds a field to the action's form. */
@@ -430,6 +515,12 @@ final class Action
         return $result instanceof Effect ? $result->deliverTo($user) : null;
     }
 
+    /** Runs a page action's handler (`page`), in its own transaction. */
+    public function runOnPage(object $user, array $values): ?Effect
+    {
+        return self::effect($user, Backend::records()->transaction(fn () => ($this->handler)($user, $values)));
+    }
+
     /** Runs a queued standalone action's handler, in the worker's transaction (`RunStandalone`). */
     public function work(object $user, object $records, array $values, Run $run): BulkResult
     {
@@ -439,6 +530,12 @@ final class Action
     /** The startup check of the form's dependencies; `where` names the resource in the message. */
     public function validate(string $where): void
     {
+        foreach ($this->onPage ? $this->form : [] as $field) {
+            // Their options come from a resource's endpoint, and a page has none.
+            if ($field instanceof RelationshipSelect || $field instanceof MorphToSelect) {
+                throw new LogicException("{$where} action `{$this->name}` field `{$field->key}`: a page action's form has no related records to pick; use a `Select` with options.");
+            }
+        }
         Form::make($this->form)->validateDependencies("{$where} action `{$this->name}`");
     }
 
