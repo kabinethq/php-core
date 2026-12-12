@@ -529,7 +529,7 @@ final class Table
             if ($url !== null) {
                 $urls[$column->key] = $url;
             }
-            $link = $user === null ? null : $column->recordLink()?->of($record, $relationship, $found['record'] ?? null, $user);
+            $link = $user === null ? null : $column->linkOf($record, $found['record'] ?? null, $user);
             if ($link !== null) {
                 $links[$column->key] = $link;
             }

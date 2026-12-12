@@ -145,6 +145,7 @@ final class Kabinet
         }
         $this->resources[$resource::NAME] = $registered = new $resource;
         $resource::MODEL === '' || Scope::show($resource::MODEL);
+        Scope::register($registered);
         $registered->extendWith($this->extensionOf($resource));
         $registered->deletesFiles();
         foreach ($registered->metrics() as $metric) {

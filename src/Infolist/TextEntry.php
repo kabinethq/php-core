@@ -2,4 +2,11 @@
 
 namespace Kabinet\Infolist;
 
-class TextEntry extends Entry {}
+/** Text. A related record's links to that record (`Presentation::link`). */
+class TextEntry extends Entry
+{
+    protected function linksItself(): bool
+    {
+        return true;
+    }
+}

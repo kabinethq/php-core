@@ -2,7 +2,7 @@
 
 namespace Kabinet\Table;
 
-/** Text, searchable. */
+/** Text, searchable. A related record's links to that record (`Presentation::link`). */
 class TextColumn extends Column
 {
     private bool $searchable = false;
@@ -18,5 +18,10 @@ class TextColumn extends Column
     public function isSearchable(): bool
     {
         return $this->searchable;
+    }
+
+    protected function linksItself(): bool
+    {
+        return true;
     }
 }

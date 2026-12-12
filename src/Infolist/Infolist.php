@@ -87,7 +87,7 @@ final class Infolist
             if ($url !== null) {
                 $urls[$entry->key] = $url;
             }
-            $link = $entry->recordLink()?->of($record, $relationship, null, $user);
+            $link = $entry->linkOf($record, null, $user);
             if ($link !== null) {
                 $links[$entry->key] = $link;
             }

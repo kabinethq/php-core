@@ -11,10 +11,13 @@ use Kabinet\Kabinet;
 use Kabinet\Ports\Access;
 use Kabinet\RecordPage;
 use Kabinet\Resource;
+use Kabinet\Scope;
 use Kabinet\Source\Finds;
 use Kabinet\Source\Lists;
 use Kabinet\Source\Page;
+use Kabinet\Table\Column;
 use Kabinet\Table\ListQuery;
+use Kabinet\Table\NumberColumn;
 use Kabinet\Table\Table;
 use Kabinet\Table\TextColumn;
 use LogicException;
@@ -51,6 +54,40 @@ final class RecordLinkTest extends TestCase
         $this->assertSame($link('stock'), $this->row($column('stock'), ['warehouse' => 'kyiv'])['links']['warehouse']);
         $this->assertArrayNotHasKey('links', $this->row($column(), ['warehouse' => 'nowhere']));
         $this->assertArrayNotHasKey('links', $this->row($column(), ['warehouse' => null]));
+    }
+
+    public function test_a_text_of_a_relation_links_by_itself_once_the_resource_is_registered(): void
+    {
+        $link = fn (Column $column) => $this->row($column->to(Warehouses::class, 'name'), ['warehouse' => 'kyiv'])['links']['warehouse'] ?? null;
+        (new Kabinet)->resource(Warehouses::class);
+
+        $this->assertSame(['resource' => 'warehouses', 'record' => 'kyiv', 'opens' => 'view'], $link(TextColumn::make('warehouse')));
+        $this->assertNull($link(TextColumn::make('warehouse')->link(false)));
+        $this->assertNull($link(TextColumn::make('warehouse')->url(fn () => '/')), 'its own address wins');
+        $this->assertNull($link(NumberColumn::make('warehouse')));
+
+        self::$denied = ['view'];
+        $this->assertNull($link(TextColumn::make('warehouse')));
+    }
+
+    public function test_a_related_record_is_of_the_resource_of_its_model(): void
+    {
+        $this->assertNull(Scope::resourceOf(new \ArrayObject));
+        $first = new class extends Resource
+        {
+            public const MODEL = \ArrayObject::class;
+
+            public const NAME = 'lists';
+
+            public function table(): Table
+            {
+                return Table::make();
+            }
+        };
+        Scope::register($first);
+
+        $this->assertSame($first::class, Scope::resourceOf(new \ArrayObject));
+        $this->assertSame($first::class, Scope::resourceOf(new class extends \ArrayObject {}), "an ORM's proxy");
     }
 
     public function test_a_link_goes_only_where_the_user_may(): void
@@ -116,7 +153,7 @@ final class RecordLinkTest extends TestCase
         return TextColumn::make('place')->computed(fn () => 'Kyiv')->link(Warehouses::class, fn () => Warehouses::record(), $opens);
     }
 
-    private function row(TextColumn $column, array $attributes): array
+    private function row(Column $column, array $attributes): array
     {
         $table = Table::make()->columns([$column]);
 
