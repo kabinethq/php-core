@@ -216,10 +216,10 @@ final class Table
     }
 
     /**
-     * Rows open by buttons, not a click: `true` shows View, Edit and Delete as icons, or name which
-     * (`['view', 'edit']`; `[]` for none); the user's rights still hide what they may not do. The row's actions go
-     * in one menu; with `menu`, View, Edit and Delete go in it too, above them. `false`: a click opens the row,
-     * whatever the panel says.
+     * Rows open by buttons, not a click, unless the panel says otherwise: `true` shows View, Edit and Delete as
+     * icons, or name which (`['view', 'edit']`; `[]` for none); the user's rights still hide what they may not do.
+     * The row's actions go in one menu; with `menu`, View, Edit and Delete go in it too, above them. `false`: a
+     * click opens the row, whatever the panel says.
      */
     public function actionsColumn(bool|array $buttons = true, bool $menu = false): self
     {
@@ -230,9 +230,10 @@ final class Table
     }
 
     /**
-     * Where a click on a row goes, or on its key when rows open by buttons (`actionsColumn`): `view`, `edit` or the
-     * name of a record page (`Resource::recordPages`). By default `view`, or the form without an infolist. Who
-     * may not edit the record gets `view` instead of `edit`. The View and Edit buttons stay as they are.
+     * Where a click on a row's key goes, or on the row itself without an actions column (`actionsColumn(false)`):
+     * `view`, `edit` or the name of a record page (`Resource::recordPages`). By default `view`, or the form without
+     * an infolist. Who may not edit the record gets `view` instead of `edit`. The View and Edit buttons stay as
+     * they are.
      */
     public function opens(string $page): self
     {

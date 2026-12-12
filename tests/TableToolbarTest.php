@@ -37,14 +37,17 @@ final class TableToolbarTest extends TestCase
     public function test_rows_get_an_actions_column_as_the_table_says_or_else_as_the_panel_does(): void
     {
         $actions = fn (Table $table) => $table->schema('suppliers')['ui']['actions'] ?? null;
-        $this->assertNull($actions(Table::make()));
-        $this->assertSame(['view', 'edit', 'delete'], $actions(Table::make()->actionsColumn())['column']);
+        $this->assertSame(['column' => ['view', 'edit', 'delete'], 'menu' => false], $actions(Table::make()));
         $this->assertSame(['edit'], $actions(Table::make()->actionsColumn(['edit']))['column']);
 
         Backend::tables(['actions' => ['column' => ['view']]]);
         $this->assertSame(['view'], $actions(Table::make())['column']);
         $this->assertSame([], $actions(Table::make()->actionsColumn([]))['column']);
         $this->assertNull($actions(Table::make()->actionsColumn(false)));
+
+        Backend::tables(['actions' => ['column' => false]]);
+        $this->assertNull($actions(Table::make()));
+        $this->assertSame(['view', 'edit', 'delete'], $actions(Table::make()->actionsColumn())['column']);
     }
 
     public function test_an_actions_column_shows_only_view_edit_and_delete(): void
@@ -69,7 +72,7 @@ final class TableToolbarTest extends TestCase
     {
         $ui = fn (Table $table) => $table->schema('suppliers')['ui'];
         // What neither sets is left to the theme.
-        $this->assertSame(['search' => false, 'per_page_options' => [10, 25, 50, 100]], $ui(Table::make()));
+        $this->assertSame(['search' => false, 'actions' => ['column' => ['view', 'edit', 'delete'], 'menu' => false], 'per_page_options' => [10, 25, 50, 100]], $ui(Table::make()));
         $this->assertSame(['label' => false, 'chips' => false], $ui(Table::make()->filterDisplay(label: false, chips: false))['filters']);
         $this->assertSame('compact', $ui(Table::make()->density('compact'))['density']);
         $this->assertSame(['header' => true, 'column' => true], $ui(Table::make()->sticky(column: true))['sticky']);

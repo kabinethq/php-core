@@ -53,7 +53,7 @@ final class Backend
         'density' => null,
         'sticky' => ['header' => null, 'column' => null],
         'filters' => ['menu' => null, 'label' => null, 'count' => null, 'chips' => null],
-        'actions' => ['column' => false, 'menu' => false],
+        'actions' => ['column' => ['view', 'edit', 'delete'], 'menu' => false],
     ];
 
     /** The bootstrap's `timezone` (`timezone`): moments shown in it, unless a field names its own. */
@@ -164,7 +164,8 @@ final class Backend
      * `filterDisplay()`, `actionsColumn()`): `per_page`, `per_page_options`, `density` (`normal`, `compact`),
      * `sticky` (`header`, `column`), `filters` (`menu`: behind a Filters button; `label`, `count`: what that button
      * shows; `chips`: the active filters under the toolbar) and `actions` (`column`: rows open by View / Edit / Delete,
-     * `true` or a list of them; `menu`: those in the row's menu). What's left out keeps its default.
+     * `true`, the default, or a list of them; `false`: by a click on the row; `menu`: those in the row's menu).
+     * What's left out keeps its default.
      *
      * @internal the adapter's, at boot
      */
@@ -173,7 +174,7 @@ final class Backend
         $tables = array_replace_recursive(self::TABLES, $settings);
         // Lists replace, not merge by index.
         $tables['per_page_options'] = $settings['per_page_options'] ?? self::TABLES['per_page_options'];
-        $tables['actions']['column'] = self::actionButtons($settings['actions']['column'] ?? false);
+        $tables['actions']['column'] = self::actionButtons($settings['actions']['column'] ?? self::TABLES['actions']['column']);
         self::pageSizes($tables['per_page'], $tables['per_page_options'], 'Tables');
         in_array($tables['density'], [null, 'normal', 'compact'], true)
             || throw new LogicException("Tables' density `{$tables['density']}`: expected `normal` or `compact`.");
