@@ -83,20 +83,31 @@ final class Relationship
      */
     public function titles(array $keys, object $user): array
     {
+        return array_map(fn (array $one) => $one['title'], $this->found($keys, $user));
+    }
+
+    /**
+     * `titles` with the records they are of.
+     *
+     * @param  list<string>  $keys
+     * @return array<string, array{title: mixed, record: object}>
+     */
+    public function found(array $keys, object $user): array
+    {
         $target = $this->target();
         if ($keys === [] || ! $target->viewableBy($user)) {
             return [];
         }
-        $titles = [];
+        $found = [];
         foreach ($target->findMany($user, $keys) as $record) {
-            $titles[$target->key($record)] = $target->values($record)[$this->title] ?? null;
+            $found[$target->key($record)] = ['title' => $target->values($record)[$this->title] ?? null, 'record' => $record];
         }
 
-        return $titles;
+        return $found;
     }
 
     /** The referenced resource; registered or not, a resource holds no state of its own. */
-    private function target(): Resource
+    public function target(): Resource
     {
         return new ($this->resource ?? throw new LogicException("Relationship `{$this->name}` is a model's, not a reference."));
     }
@@ -216,6 +227,14 @@ final class Relationship
 
             return $related;
         };
+    }
+
+    /** The one related record loaded for `record`, or null: none the user may see, or a to-many relation's. */
+    public function one(object $record): ?object
+    {
+        $related = Backend::relations()->loaded($record, $this->name);
+
+        return is_object($related) ? $related : null;
     }
 
     /**

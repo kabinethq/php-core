@@ -211,6 +211,13 @@ abstract class Resource
         return $pages;
     }
 
+    /** The startup check of where a click goes (`Table::opens`, `Presentation::link`): a screen a record has. */
+    public function checkOpens(string $where, ?string $opens): void
+    {
+        $opens === null || $opens === 'edit' || ($opens === 'view' ? $this->infolist() !== null : isset($this->recordPagesByName()[$opens]))
+            || throw new LogicException("{$where}: `opens` names `{$opens}`, but resource `".static::NAME.'` has no such page: `edit`, `view` with an infolist, or a record page.');
+    }
+
     /**
      * Where the records come from and go to. A model's by default (`ModelSource`); a custom one
      * implements what the resource can do: `Lists` (the table), `Finds` (keys: open, select),
@@ -358,7 +365,7 @@ abstract class Resource
         $attributes = array_map($this->values(...), $records);
         $titles = $table->titles($attributes, $user);
 
-        return array_map(fn (object $record, array $values) => $table->row($record, $values, $titles), $records, $attributes);
+        return array_map(fn (object $record, array $values) => $table->row($record, $values, $titles, $user), $records, $attributes);
     }
 
     /** The record's key: only a source that `Finds` has keys. */

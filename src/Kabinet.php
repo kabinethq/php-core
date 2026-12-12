@@ -465,6 +465,7 @@ final class Kabinet
             $resource->hasModel() && $resource->extendedForm()->validateRelated("Resource `{$name}` form", $resource::MODEL);
             self::validateRelatedSorts($name, $resource);
             $resource->extendedTable()->validate("Resource `{$name}` table", $resource->extendedForm(), $resource->hasModel());
+            $resource->checkOpens("Resource `{$name}` table", $resource->extendedTable()->getOpens());
             $resource->hasModel() || self::validateCustom("Resource `{$name}`", $resource);
             $source = $resource->source();
             if (($source instanceof Source\Writes || $source instanceof Source\Deletes) && ! $source instanceof Source\Finds) {

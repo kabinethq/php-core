@@ -63,6 +63,7 @@ final class Infolist
         $values = [];
         $display = [];
         $urls = [];
+        $links = [];
         foreach ($this->entries as $entry) {
             $relationship = $entry->relationship();
             $morph = $entry->morphTo();
@@ -86,9 +87,13 @@ final class Infolist
             if ($url !== null) {
                 $urls[$entry->key] = $url;
             }
+            $link = $entry->recordLink()?->of($record, $relationship, null, $user);
+            if ($link !== null) {
+                $links[$entry->key] = $link;
+            }
         }
 
-        return ['values' => $values, ...($display === [] ? [] : ['display' => $display]), ...($urls === [] ? [] : ['urls' => $urls])];
+        return ['values' => $values, ...array_filter(['display' => $display, 'urls' => $urls, 'links' => $links])];
     }
 
     /** The startup check: each entry shows what a field or column of the resource shows; `where` names the infolist. */
@@ -99,6 +104,7 @@ final class Infolist
                 throw new LogicException("{$where} entry `{$entry->key}`: no field or column shows it.");
             }
             $entry->morphTo()?->validate("{$where} entry `{$entry->key}`");
+            $entry->validateLink("{$where} entry `{$entry->key}`");
             if ($entry instanceof TableEntry) {
                 $entry->validate($where);
             }

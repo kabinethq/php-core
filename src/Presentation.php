@@ -23,6 +23,8 @@ trait Presentation
 
     private bool $newTab = true;
 
+    private ?RecordLink $link = null;
+
     /**
      * The server's text for the value (`display`), which the client shows instead of it, such as
      * `fn (int $quantity) => $quantity === 0 ? 'Out of stock' : "{$quantity} in stock"`. The value itself
@@ -80,7 +82,6 @@ trait Presentation
         return ($this->compute)($record);
     }
 
-    /** The text for `value` of `record`, if it has one. */
     /**
      * Makes the value a link to what `url` gives for the record, in a new tab unless `newTab` is false, such as
      * `fn (Client $client) => "mailto:{$client->email}"`: an `http(s)`, `mailto:` or `tel:` address, or one on
@@ -109,6 +110,39 @@ trait Presentation
         return ['url' => $url, 'new_tab' => $this->newTab];
     }
 
+    /**
+     * Makes the value a link to a record of `resource`, opened in the panel as that resource opens its own:
+     * `TextColumn::make('client.email')->link(ClientResource::class)` to the related record the key reads through,
+     * `->to(…)->link()` to the one `to` names, any other column to what `record` gives for the row (null: no link).
+     * `opens` says where it goes as `Table::opens` does: `view` (the default; a resource without an infolist opens
+     * its form), `edit` or a record page's name. Plain text where the user may not `view` the record.
+     *
+     * @param  class-string<Resource>|null  $resource
+     * @param  (Closure(object): ?object)|null  $record  takes the row's record; load what it reads in `Table::query`
+     */
+    public function link(?string $resource = null, ?Closure $record = null, ?string $opens = null): static
+    {
+        $this->link = new RecordLink($resource, $record, $opens);
+
+        return $this;
+    }
+
+    public function recordLink(): ?RecordLink
+    {
+        return $this->link;
+    }
+
+    /** The startup check of `link`: something names the record, and `url` doesn't make it a link too. */
+    public function validateLink(string $where): void
+    {
+        if ($this->link === null) {
+            return;
+        }
+        $this->url === null || throw new \LogicException("{$where}: either `link` or `url`, not both.");
+        $this->link->validate($where, $this->compute === null && $this->morph === null ? $this->relationship() : null);
+    }
+
+    /** The text for `value` of `record`, if it has one. */
     public function displayOf(mixed $value, object $record): ?string
     {
         $text = $this->display === null ? null : ($this->display)($value, $record);

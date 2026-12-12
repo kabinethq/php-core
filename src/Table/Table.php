@@ -55,6 +55,9 @@ final class Table
     /** Null: as the panel says; else whether the column's buttons go in the row's menu. */
     private ?bool $actionsMenu = null;
 
+    /** Null: `view`, else the form. */
+    private ?string $opens = null;
+
     private ?string $density = null;
 
     /** @var array{header: bool, column: bool}|null */
@@ -227,6 +230,23 @@ final class Table
     }
 
     /**
+     * Where a click on a row goes, or on its key when rows open by buttons (`actionsColumn`): `view`, `edit` or the
+     * name of a record page (`Resource::recordPages`). By default `view`, or the form without an infolist. Who
+     * may not edit the record gets `view` instead of `edit`. The View and Edit buttons stay as they are.
+     */
+    public function opens(string $page): self
+    {
+        $this->opens = $page;
+
+        return $this;
+    }
+
+    public function getOpens(): ?string
+    {
+        return $this->opens;
+    }
+
+    /**
      * `false`: one list of every row, no pages, for a short report (`paginated: false`). A list with more rows
      * than `Source\Page::LIMIT` is refused, not cut short.
      */
@@ -321,6 +341,7 @@ final class Table
             ...($this->refresh === null ? [] : ['refresh' => $this->refresh]),
             ...($this->paginated ? [] : ['paginated' => false]),
             ...($this->defaultSort === null ? [] : ['default_sort' => $this->defaultSort]),
+            ...($this->opens === null ? [] : ['opens' => $this->opens]),
         ];
     }
 
@@ -475,22 +496,24 @@ final class Table
     /**
      * A list row: its `values` for the table's columns, related titles and computed values included,
      * and the columns' text for them (`display`, absent without any). `attributes`: the record's
-     * values as its source reads them, so a model's hidden columns never leak; `titles`: the
-     * titles of records other resources hold (`Column::to`), by column and key (`Relationship::titles`).
+     * values as its source reads them, so a model's hidden columns never leak; `titles`: what
+     * `titles` gives for the list the row is of; `user`: who gets the links to other records (`link`), none without.
      */
-    public function row(object $record, array $attributes, array $titles = []): array
+    public function row(object $record, array $attributes, array $titles = [], ?object $user = null): array
     {
         $row = [];
         $display = [];
         $urls = [];
+        $links = [];
         foreach ($this->columns as $column) {
             $relationship = $column->relationship();
+            $found = $relationship?->isReference() ? $titles[$column->key][(string) ($attributes[$column->key] ?? '')] ?? null : null;
             if ($column->isComputed()) {
                 $row[$column->key] = $column->compute($record);
             } elseif ($column->morphTo()) {
                 $row[$column->key] = $column->morphTo()->title($attributes, $titles[$column->key] ?? []);
             } elseif ($relationship?->isReference()) {
-                $row[$column->key] = $titles[$column->key][(string) ($attributes[$column->key] ?? '')] ?? null;
+                $row[$column->key] = $found['title'] ?? null;
             } elseif ($relationship) {
                 $row[$column->key] = $relationship->title($record);
             } elseif (array_key_exists($column->key, $attributes)) {
@@ -506,17 +529,22 @@ final class Table
             if ($url !== null) {
                 $urls[$column->key] = $url;
             }
+            $link = $user === null ? null : $column->recordLink()?->of($record, $relationship, $found['record'] ?? null, $user);
+            if ($link !== null) {
+                $links[$column->key] = $link;
+            }
         }
 
-        return ['values' => $row, ...($display === [] ? [] : ['display' => $display]), ...($urls === [] ? [] : ['urls' => $urls])];
+        return ['values' => $row, ...array_filter(['display' => $display, 'urls' => $urls, 'links' => $links])];
     }
 
     /**
-     * The titles the columns that show another resource's records (`Column::to`) show for `rows`
-     * (their `attributes`), by column and key: one `findMany` per column for the whole list.
+     * The titles the columns that show another resource's records show for `rows` (their `attributes`), by column:
+     * `Column::to`'s by key, with the records (`Relationship::found`), and a morph's (`Morph::titles`). One
+     * `findMany` per column, or per type of a morph, for the whole list.
      *
      * @param  list<array>  $rows
-     * @return array<string, array<string, mixed>>
+     * @return array<string, array>
      */
     public function titles(array $rows, object $user): array
     {
@@ -528,7 +556,7 @@ final class Table
             $relationship = $column->relationship();
             if ($relationship?->isReference()) {
                 $keys = array_map('strval', array_filter(array_column($rows, $column->key), fn ($key) => $key !== null));
-                $titles[$column->key] = $relationship->titles(array_values(array_unique($keys)), $user);
+                $titles[$column->key] = $relationship->found(array_values(array_unique($keys)), $user);
             }
         }
 
@@ -637,6 +665,7 @@ final class Table
             // A computed value has no column in the database: only the app's own query can sort by it.
             $queried = ($column->isSortable() && ! $column->sortsByQuery()) || $column->isSearchable() || $column->summaries() !== [];
             $column->morphTo()?->validate("{$where} column `{$column->key}`");
+            $column->validateLink("{$where} column `{$column->key}`");
             if (($column->isComputed() || $column->morphTo()) && $queried) {
                 throw new LogicException("{$where} column `{$column->key}`: a computed column sorts only by its own query, and can't be searched or summarized.");
             }
