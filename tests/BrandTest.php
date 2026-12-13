@@ -15,8 +15,8 @@ final class BrandTest extends TestCase
     public function test_the_brand_keeps_only_what_is_set(): void
     {
         $this->assertSame([], Backend::brandSetting());
-        Backend::brand('DtKt', '/logo.svg');
-        $this->assertSame(['name' => 'DtKt', 'logo' => '/logo.svg'], Backend::brandSetting());
+        Backend::brand('Acme', '/logo.svg');
+        $this->assertSame(['name' => 'Acme', 'logo' => '/logo.svg'], Backend::brandSetting());
         Backend::brand(null, '/logo.svg');
         $this->assertSame(['logo' => '/logo.svg'], Backend::brandSetting());
         Backend::brand('');
