@@ -671,7 +671,7 @@ final class Api
         $refusal = $field->refusal($file);
         $refusal === null || throw ValidationError::withMessages(['file' => $refusal]);
 
-        $name = self::fileName($file->name);
+        $name = $field->storedName(self::fileName($file->name));
 
         return Response::json(['upload' => Backend::files()->upload($file, $name, $user, $record, $field->key), 'name' => $name], 201);
     }

@@ -17,4 +17,14 @@ final class FileDiskTest extends TestCase
         $this->assertSame('s3', FileUpload::make('a')->disk('s3')->files($record)->disk);
         $this->assertSame('tenant-7', FileUpload::make('a')->disk(fn (object $r) => "tenant-{$r->tenant}")->files($record)->disk);
     }
+
+    public function test_a_hashed_name_keeps_only_the_extension(): void
+    {
+        $sent = 'Знижка 50% #1?.JPG';
+
+        $this->assertSame($sent, FileUpload::make('a')->storedName($sent));
+        $field = FileUpload::make('a')->hashedName();
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}\.jpg$/', $field->storedName($sent));
+        $this->assertNotSame($field->storedName($sent), $field->storedName($sent));
+    }
 }

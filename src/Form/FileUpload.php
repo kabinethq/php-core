@@ -23,6 +23,8 @@ class FileUpload extends Field
 
     private ?string $directory = null;
 
+    private bool $hashedName = false;
+
     /** The largest file a field takes unless it says otherwise (`maxSize`): 10 MB. */
     public const MAX_SIZE = 10 * 1024 * 1024;
 
@@ -71,6 +73,23 @@ class FileUpload extends Field
         $this->directory = $directory === null ? null : trim($directory, '/');
 
         return $this;
+    }
+
+    /**
+     * New files are kept under a generated name with the sent one's extension: safe in a public URL as it is, where
+     * a sent name may hold `%`, `#` or `?`. The panel shows the generated name too.
+     */
+    public function hashedName(): static
+    {
+        $this->hashedName = true;
+
+        return $this;
+    }
+
+    /** The name to keep a file sent as `name` under. */
+    public function storedName(string $name): string
+    {
+        return $this->hashedName ? bin2hex(random_bytes(16)).'.'.strtolower(pathinfo($name, PATHINFO_EXTENSION)) : $name;
     }
 
     /** The disk of `record`'s file in this field; null: the panel's. */
