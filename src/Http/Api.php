@@ -10,6 +10,7 @@ use Kabinet\Dependencies;
 use Kabinet\Effect;
 use Kabinet\Form\Field;
 use Kabinet\Form\FileUpload;
+use Kabinet\Form\Form;
 use Kabinet\Form\RelationshipSelect;
 use Kabinet\Form\Select;
 use Kabinet\Key;
@@ -22,6 +23,7 @@ use Kabinet\Source\Finds;
 use Kabinet\Source\Page;
 use Kabinet\Source\Writes;
 use Kabinet\Table\Filter;
+use Kabinet\Table\ImageColumn;
 use Kabinet\Table\ListQuery;
 use Kabinet\Table\SelectFilter;
 use Kabinet\Table\Table;
@@ -617,7 +619,7 @@ final class Api
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
         $record = self::findScoped($resource, $user, $id);
-        $field = $resource->extendedForm()->for($user)->file($field) ?? throw new HttpError(404);
+        $field = $resource->formOf($record)->for($user)->file($field) ?? throw new HttpError(404);
         self::expect($resource, $record, trashed: false);
         self::authorize($resource, $user, 'update', $record);
 
@@ -632,7 +634,7 @@ final class Api
         self::expectSource($resource, Writes::class);
         $resource->allows($user, 'create') || throw new HttpError(403);
 
-        return self::synced($request, $resource, $resource->hasModel() ? $resource->newRecord($user) : null);
+        return self::synced($request, $resource, $resource->extendedForm(), $resource->hasModel() ? $resource->newRecord($user) : null);
     }
 
     /** Record `id`'s form field states: as `syncNew`, for whoever may update it. */
@@ -645,14 +647,14 @@ final class Api
         self::expect($resource, $record, trashed: false);
         self::authorize($resource, $user, 'update', $record);
 
-        return self::synced($request, $resource, $record);
+        return self::synced($request, $resource, $resource->formOf($record), $record);
     }
 
     /** `record`: the one the form edits; null for a new one of a custom source. */
-    private static function synced(Request $request, Resource $resource, ?object $record): Response
+    private static function synced(Request $request, Resource $resource, Form $form, ?object $record): Response
     {
         $user = $request->user;
-        $form = $resource->extendedForm()->for($user);
+        $form = $form->for($user);
         $values = self::formValues($request);
         $states = $resource->hasModel() ? $form->states($values, $record, $user) : $form->statesFor($values, $record === null ? null : $resource->values($record), $user);
 
@@ -688,7 +690,7 @@ final class Api
     }
 
     /**
-     * Record `id`'s file in the file field `field`, for whoever may view the record and see the field:
+     * Record `id`'s file in the file field or image column `field`, for whoever may view the record and see either:
      * an image inline as its bytes' type, any other file as an attachment. Never sniffed, never shared by caches.
      */
     public function recordFile(Request $request, string $resource, string $id, string $field): Response
@@ -696,8 +698,13 @@ final class Api
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
         $record = self::findScoped($resource, $user, $id);
-        $field = $resource->extendedForm()->for($user)->file($field) ?? throw new HttpError(404);
-        $path = Backend::records()->stored($record)[$field->key] ?? throw new HttpError(404);
+        $form = $resource->formOf($record);
+        $own = $form->file($field);
+        $column = $resource->extendedTable()->for($user)->column($field);
+        $column = $column instanceof ImageColumn ? $column : null;
+        $column !== null || $form->for($user)->file($field) !== null || throw new HttpError(404);
+        $path = ($own ?? $column)->pathOf($record) ?? throw new HttpError(404);
+        $field = $own ?? $column->file();
         $files = $field->files($record);
         $files->exists($path) || throw new HttpError(404);
         $headers = [...$field->headers($path, $files), 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private'];
@@ -736,13 +743,17 @@ final class Api
         $resource->source() instanceof $capability || throw new HttpError($capability === Finds::class ? 404 : 405);
     }
 
-    /** The record as its form shows it. */
+    /** The record as its form shows it, with the form itself when the record has fields of its own (`Form::forRecord`). */
     private static function read(Resource $resource, object $user, object $record): array
     {
-        $form = $resource->extendedForm()->for($user);
+        $form = $resource->formOf($record)->for($user);
         $links = $resource->hasModel() ? $form->links($record, $user) : [];
 
-        return self::withAbilities($resource, $user, $record, ['id' => $resource->key($record), 'values' => [...$form->valuesOf($resource->attributes($record)), ...$links]]);
+        return self::withAbilities($resource, $user, $record, [
+            'id' => $resource->key($record),
+            'values' => [...$form->valuesOf($resource->attributes($record)), ...$links],
+            ...($resource->extendedForm()->variesByRecord() ? ['form' => $form->schema($resource::NAME)] : []),
+        ]);
     }
 
     /**

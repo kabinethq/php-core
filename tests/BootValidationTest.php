@@ -6,7 +6,9 @@ use Kabinet\Action;
 use Kabinet\Block;
 use Kabinet\Form\FileUpload;
 use Kabinet\Form\Form;
+use Kabinet\Form\ImageUpload;
 use Kabinet\Form\NumberInput;
+use Kabinet\Form\RelationshipSelect;
 use Kabinet\Form\Repeater;
 use Kabinet\Form\Select;
 use Kabinet\Form\TextInput;
@@ -15,6 +17,7 @@ use Kabinet\Metric\ValueMetric;
 use Kabinet\Page;
 use Kabinet\Kabinet;
 use Kabinet\Resource;
+use Kabinet\Table\ImageColumn;
 use Kabinet\Table\Table;
 use Kabinet\Table\TextColumn;
 use Kabinet\Tests\Fixtures\Products;
@@ -409,5 +412,34 @@ final class BootValidationTest extends TestCase
         $this->expectExceptionMessage('`asc` or `desc`, not `down`');
 
         Table::make()->defaultSort('name', 'down');
+    }
+
+    public function test_an_image_column_finds_its_own_file_only_without_a_file_field_of_its_key(): void
+    {
+        $form = Form::make([ImageUpload::make('photo')]);
+        Table::make()->columns([ImageColumn::make('photo'), ImageColumn::make('cover')->disk('s3')])->validate('Test', $form);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("column `photo`: the form's file field has this key");
+
+        Table::make()->columns([ImageColumn::make('photo')->disk('s3')])->validate('Test', $form);
+    }
+
+    public function test_an_image_column_is_no_related_records(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("column `category.photo`: an image is a file of the record's own column");
+
+        Table::make()->columns([ImageColumn::make('category.photo')])->validate('Test', Form::make([]));
+    }
+
+    public function test_a_records_own_fields_pick_no_related_records(): void
+    {
+        $form = Form::make([])->forRecord(fn (object $record) => [RelationshipSelect::make('supplier_id')->relationship('supplier', 'name')]);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('field `supplier_id`: `forRecord` takes no related records to pick');
+
+        $form->of(new \stdClass);
     }
 }

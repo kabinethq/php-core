@@ -670,6 +670,14 @@ final class Table
             if (($column->isComputed() || $column->morphTo()) && $queried) {
                 throw new LogicException("{$where} column `{$column->key}`: a computed column sorts only by its own query, and can't be searched or summarized.");
             }
+            if ($column instanceof ImageColumn) {
+                if ($relationship !== null || $column->morphTo() || (! $model && ! $column->isComputed())) {
+                    throw new LogicException("{$where} column `{$column->key}`: an image is a file of the record's own column; give another's path with `computed()`.");
+                }
+                if ($column->findsItsFile() && $form->file($column->key) !== null) {
+                    throw new LogicException("{$where} column `{$column->key}`: the form's file field has this key and serves its own file; `computed()` and `disk()` need another key.");
+                }
+            }
             $key = $column->getFilter();
             if ($key !== null && $this->filter($key) === null) {
                 throw new LogicException("{$where} column `{$column->key}`: no filter `{$key}` to show.");

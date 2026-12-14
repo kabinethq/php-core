@@ -122,6 +122,12 @@ abstract class Resource
             : $form->with($this->extension->take('fields'));
     }
 
+    /** The form `record` is read and edited by: with the fields it adds itself (`Form::forRecord`). A new one's is `extendedForm`. */
+    public function formOf(object $record): Form
+    {
+        return $this->extendedForm()->of($record);
+    }
+
     /** The table with what modules add: where `table` put them (`extensionColumns`, `extensionFilters`), else last. */
     public function extendedTable(): Table
     {
@@ -319,7 +325,7 @@ abstract class Resource
             return;
         }
         Backend::records()->onPurge(static::MODEL, function (object $record) {
-            $files = $this->extendedForm()->files($record);
+            $files = $this->formOf($record)->files($record);
             $files === [] || Backend::records()->afterCommit(function () use ($files) {
                 foreach ($files as [$disk, $path]) {
                     $disk->delete([$path]);
@@ -385,7 +391,7 @@ abstract class Resource
         $source = $this->source();
         $values = $source instanceof Finds ? $source->values($record) : get_object_vars($record);
         foreach ($this->jsonKeys() as $key) {
-            array_key_exists($key, $values) || $values[$key] = self::inJson($values, $key);
+            $values[$key] = JsonKey::read($values, $key);
         }
 
         return $values;
@@ -394,7 +400,7 @@ abstract class Resource
     /** `values`, with a model's form fields of its to-one related records (`relation.column`) too. */
     public function attributes(object $record): array
     {
-        $form = $this->extendedForm();
+        $form = $this->formOf($record);
         $values = $this->hasModel() ? [...$this->values($record), ...$form->relatedValues($record)] : $this->values($record);
 
         return [...$values, ...$form->valuesBy($record)];
@@ -408,21 +414,8 @@ abstract class Resource
     {
         return $this->jsonKeys ??= array_values(array_unique(array_filter(
             [...array_map(fn ($field) => $field->key, $this->extendedForm()->fields()), ...$this->extendedTable()->columnKeys()],
-            fn (string $key) => str_contains($key, '->'),
+            JsonKey::is(...),
         )));
-    }
-
-    /** `options->sip` read from the column `options`: decoded JSON, as stored or as the model casts it. */
-    private static function inJson(array $values, string $key): mixed
-    {
-        [$column, $path] = explode('->', $key, 2);
-        $value = $values[$column] ?? null;
-        $value = is_string($value) ? json_decode($value, true) : $value;
-        foreach (explode('->', $path) as $step) {
-            $value = is_array($value) ? $value[$step] ?? null : (is_object($value) ? $value->{$step} ?? null : null);
-        }
-
-        return $value;
     }
 
     /** The record's `version` (`Version`): of the stored row for a model, of its values for a custom source. */
@@ -590,7 +583,8 @@ abstract class Resource
     {
         $source = $this->writer();
         $before = $this->snapshot($record);
-        $form = $this->extendedForm()->for($user);
+        $fields = $this->formOf($record);
+        $form = $fields->for($user);
         [$written, $links] = $form->withoutLinks($form->toUpdate($input, $this->hasModel() ? $record : $this->values($record), $user));
         $source->update($record, $written, $user);
         $form->link($record, $links, $user);
@@ -599,7 +593,7 @@ abstract class Resource
         }
         $after = $this->snapshot($record);
         // A password reads as null before and after: the change is told by a marker, never by its value.
-        foreach ($this->extendedForm()->fields() as $field) {
+        foreach ($fields->fields() as $field) {
             if ($field instanceof Password && array_key_exists($field->key, $written)) {
                 $after[$field->key] = Password::CHANGED;
             }
@@ -656,7 +650,7 @@ abstract class Resource
     /** The record as `RecordChanged` carries it: every form field, whoever's change it was. */
     public function snapshot(object $record): array
     {
-        return $this->extendedForm()->valuesOf($this->attributes($record));
+        return $this->formOf($record)->valuesOf($this->attributes($record));
     }
 
     /** An update or action that changed none of the form's fields isn't a change. */

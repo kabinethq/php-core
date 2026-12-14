@@ -5,6 +5,7 @@ namespace Kabinet\Form;
 use Kabinet\Backend;
 use Kabinet\Http\Response;
 use Kabinet\Http\UploadedFile;
+use Kabinet\JsonKey;
 use Kabinet\Ports\Files;
 use Kabinet\Validation\Rule;
 
@@ -84,6 +85,12 @@ class FileUpload extends Field
         return Backend::files()->on($this->diskOf($record));
     }
 
+    /** The path of `record`'s stored file in this field, also inside a JSON column (`images->cover`), or null. */
+    public function pathOf(object $record): ?string
+    {
+        return JsonKey::read(Backend::records()->stored($record), $this->key);
+    }
+
     /** The largest file it takes, in bytes; 10 MB by default. */
     public function maxSize(int $bytes): static
     {
@@ -147,7 +154,7 @@ class FileUpload extends Field
     {
         $files = $this->files($record);
         $path = $value === null ? null : $files->take($value['upload'], $this->directory);
-        $old = Backend::records()->stored($record)[$this->key] ?? null;
+        $old = $this->pathOf($record);
         if ($old !== null && $old !== $path) {
             Backend::records()->afterCommit(fn () => $files->delete([$old]));
         }

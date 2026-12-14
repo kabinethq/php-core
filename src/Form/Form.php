@@ -5,6 +5,7 @@ namespace Kabinet\Form;
 use Closure;
 use Kabinet\Backend;
 use Kabinet\Dependencies;
+use Kabinet\JsonKey;
 use Kabinet\Key;
 use Kabinet\Ports\Files;
 use Kabinet\Validation\Rule;
@@ -30,6 +31,9 @@ final class Form
 
     /** @var list<Closure(array, ?object): array> checks over several fields (`rule`), in order */
     private array $rules = [];
+
+    /** @var (Closure(object): list<Field>)|null the fields a saved record adds (`forRecord`) */
+    private ?Closure $recordFields = null;
 
     /** @param list<Field> $fields */
     public static function make(array $fields): self
@@ -63,6 +67,52 @@ final class Form
     {
         $form = self::make([...$this->fields, ...$fields]);
         $form->rules = $this->rules;
+        $form->recordFields = $this->recordFields;
+
+        return $form;
+    }
+
+    /**
+     * Fields that depend on the saved record, such as one image per size its slider shows:
+     * `->forRecord(fn (Slide $slide) => array_map(fn (string $size) => ImageUpload::make("images->{$size}"), $slide->slider->sizes))`.
+     * They go after the form's own, or in place of the one with the same key. A new record has none: it is saved
+     * first. Lists and bulk actions know only the form's own fields.
+     *
+     * @param  Closure(object): list<Field>  $fields  takes the record; it runs on every read and write of one, deletes too
+     */
+    public function forRecord(Closure $fields): self
+    {
+        $this->recordFields = $fields;
+
+        return $this;
+    }
+
+    /** Whether a saved record may have fields of its own (`forRecord`). */
+    public function variesByRecord(): bool
+    {
+        return $this->recordFields !== null;
+    }
+
+    /** The form of the saved `record`, with its own fields (`forRecord`). */
+    public function of(object $record): self
+    {
+        if ($this->recordFields === null) {
+            return $this;
+        }
+        $fields = [];
+        foreach ([...$this->fields, ...($this->recordFields)($record)] as $field) {
+            $fields[$field->key] = $field;
+        }
+        $form = self::make(array_values($fields));
+        $form->rules = $this->rules;
+        $where = 'A '.$record::class." record's form";
+        foreach ($form->fields as $field) {
+            // Their options come from an endpoint of the resource's form, which knows no record.
+            if (! in_array($field, $this->fields, true) && ($field instanceof RelationshipSelect || $field instanceof MorphToSelect)) {
+                throw new LogicException("{$where} field `{$field->key}`: `forRecord` takes no related records to pick; use a `Select` with options.");
+            }
+        }
+        $form->validateDependencies($where);
 
         return $form;
     }
@@ -256,11 +306,11 @@ final class Form
     /** @return list<array{Files, string}> `record`'s files: each one's disk and path there */
     public function files(object $record): array
     {
-        $stored = Backend::records()->stored($record);
         $files = [];
         foreach ($this->fields as $field) {
-            if ($field instanceof FileUpload && ($stored[$field->key] ?? null) !== null) {
-                $files[] = [$field->files($record), $stored[$field->key]];
+            $path = $field instanceof FileUpload ? $field->pathOf($record) : null;
+            if ($path !== null) {
+                $files[] = [$field->files($record), $path];
             }
         }
 
@@ -589,6 +639,9 @@ final class Form
     {
         $values = [];
         foreach ($fields as $field) {
+            if (JsonKey::is($field->key)) {
+                $attributes[$field->key] = JsonKey::read($attributes, $field->key);
+            }
             $values += $field->presentFrom($attributes);
         }
 
