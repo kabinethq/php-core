@@ -4,10 +4,16 @@ namespace Kabinet\Form;
 
 use Kabinet\Validation\Rule;
 
-/** Single-line text. */
+/** Text: one line, or several with `multiline`. */
 class TextInput extends Field
 {
     protected const EXPECTS = 'text';
+
+    /** Edited in a textarea of `rows` lines, its line breaks kept: notes, or one address a line. */
+    public function multiline(int $rows = 4): static
+    {
+        return $this->prop('rows', max(2, $rows));
+    }
 
     public function minLength(int $min): static
     {

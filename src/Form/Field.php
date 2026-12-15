@@ -56,6 +56,9 @@ abstract class Field
     /** @var (Closure(object): mixed)|null */
     private ?Closure $valueOf = null;
 
+    /** @var (Closure(object): mixed)|null the default by user (`default` with a closure) */
+    private ?Closure $defaultFor = null;
+
     final public function __construct(public readonly string $key) {}
 
     /** Labelled from its key until `label()` says otherwise (`Label::from`). */
@@ -238,23 +241,48 @@ abstract class Field
      * The create form's initial value (`props.default`), and what a create stores for a user who may
      * not write the field (hidden or read-only for them): their input is ignored, so the column would
      * otherwise be left to the database. For a user who may write it, `required` still holds.
+     * A closure takes the user and gives the value for them, such as what they entered last time.
      */
     public function default(mixed $value): static
     {
-        // The protocol's `default` is one value: a list or an object would reach no client intact.
-        is_scalar($value) || $value === null || throw new InvalidArgumentException("Field `{$this->key}`: a default is a single value.");
+        if ($value instanceof Closure) {
+            $this->defaultFor = $value;
+            unset($this->props['default']);
 
-        return $this->prop('default', $value);
+            return $this;
+        }
+        $this->defaultFor = null;
+
+        return $this->prop('default', $this->single($value));
     }
 
     public function hasDefault(): bool
     {
-        return array_key_exists('default', $this->props);
+        return $this->defaultFor !== null || array_key_exists('default', $this->props);
     }
 
-    public function defaultValue(): mixed
+    /** Whether the default depends on the user, so only a form `for` a user shows it. */
+    public function defaultsByUser(): bool
     {
-        return $this->props['default'] ?? null;
+        return $this->defaultFor !== null;
+    }
+
+    /** `user`: whose form it is; a default by user is null without one. */
+    public function defaultValue(?object $user = null): mixed
+    {
+        if ($this->defaultFor === null) {
+            return $this->props['default'] ?? null;
+        }
+
+        return $user === null ? null : $this->single(($this->defaultFor)($user));
+    }
+
+    /** The protocol's `default` is one value: a list or an object would reach no client intact. */
+    private function single(mixed $value): mixed
+    {
+        is_scalar($value) || $value === null || throw new InvalidArgumentException("Field `{$this->key}`: a default is a single value.");
+
+        return $value;
     }
 
     /**

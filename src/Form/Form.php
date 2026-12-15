@@ -21,12 +21,14 @@ final class Form
      * @param  list<Field>  $all  every field, those the user can't see too: a sync rule reads their values
      * @param  list<string>  $readonly  keys of the fields the user sees but can't change
      * @param  array<string, mixed>  $defaults  what a create stores for fields the user can't write
+     * @param  array<string, mixed>  $shownDefaults  the user's defaults of the fields they write, which the schema shows
      */
     private function __construct(
         private readonly array $fields,
         private readonly array $all,
         private readonly array $readonly = [],
         private readonly array $defaults = [],
+        private readonly array $shownDefaults = [],
     ) {}
 
     /** @var list<Closure(array, ?object): array> checks over several fields (`rule`), in order */
@@ -124,13 +126,16 @@ final class Form
         $readonly = array_filter($fields, fn (Field $field) => $field->isReadonlyFor($user));
 
         $defaults = [];
+        $shown = [];
         foreach ($this->fields as $field) {
             if ($field->hasDefault() && (! $field->isVisibleTo($user) || $field->isReadonlyFor($user))) {
-                $defaults[$field->key] = $field->defaultValue();
+                $defaults[$field->key] = $field->defaultValue($user);
+            } elseif ($field->defaultsByUser()) {
+                $shown[$field->key] = $field->defaultValue($user);
             }
         }
 
-        $form = new self($fields, $this->all, array_values(array_map(fn (Field $field) => $field->key, $readonly)), $defaults);
+        $form = new self($fields, $this->all, array_values(array_map(fn (Field $field) => $field->key, $readonly)), $defaults, $shown);
         $form->rules = $this->rules;
 
         return $form;
@@ -140,6 +145,9 @@ final class Form
     {
         return array_map(function (Field $field) use ($resource) {
             $schema = $field->schema($resource);
+            if (($this->shownDefaults[$field->key] ?? null) !== null) {
+                $schema['props']['default'] = $this->shownDefaults[$field->key];
+            }
             if ($this->isReadonly($field)) {
                 $schema['props']['editable'] = false;
             }
@@ -705,7 +713,7 @@ final class Form
             if ($field instanceof FileUpload) {
                 $values[$field->key] = $field->store($values[$field->key], $record ?? throw new LogicException("Field `{$field->key}`: a file field needs a model resource."));
             }
-            if ($field instanceof Repeater || $field instanceof CheckboxList) {
+            if ($field instanceof Repeater || $field instanceof CheckboxList || $field instanceof KeyValueInput) {
                 $values[$field->key] = $field->store($values[$field->key]);
             }
             // A custom source gets the protocol's moment: only a model's column is in the app's zone.
