@@ -560,11 +560,8 @@ abstract class Resource
     {
         $source = $this->writer();
         $form = $this->extendedForm()->for($user);
-        [$values, $links] = $form->withoutLinks($form->toCreate($input, $this->hasModel() ? $this->newRecord($user) : null, $user));
-        if ($parent !== null) {
-            // The relation's own attributes win over the form's: a new order of this customer is this customer's.
-            $values = [...$values, ...Backend::relations()->joining($parent, $relation)];
-        }
+        $joined = $parent === null ? [] : Backend::relations()->joining($parent, $relation);
+        [$values, $links] = $form->withoutLinks($form->toCreate($input, $this->hasModel() ? $this->newRecord($user) : null, $user, $joined));
         $record = $source->create($values, $user);
         if ($parent !== null && Backend::relations()->many($parent::class, $relation)['links']) {
             Backend::relations()->attach($parent, $relation, [$record]);

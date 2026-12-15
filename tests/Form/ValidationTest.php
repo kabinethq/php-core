@@ -451,6 +451,16 @@ final class ValidationTest extends TestCase
         $this->assertSame([['title' => 'New', 'code' => 'C'], null], $seen);
     }
 
+    public function test_a_create_through_a_relation_shows_its_keys_to_the_rules(): void
+    {
+        $form = Form::make([TextInput::make('url')])
+            ->rule(fn (array $values) => ($values['url'] ?? null) === null && ($values['entity_type'] ?? null) === null ? ['url' => 'Needs a URL.'] : []);
+
+        $this->expectValidationErrors(['url' => ['Needs a URL.']], fn () => $form->for($this->user)->toCreate([], null, $this->user));
+        $joined = ['entity_type' => 'page', 'entity_id' => '7'];
+        $this->assertSame($joined, $form->for($this->user)->toCreate([], null, $this->user, $joined));
+    }
+
     public function test_unique_with_where_asks_among_the_rows_sharing_those_values(): void
     {
         $this->records->taken = ['code' => ['A1']];

@@ -43,8 +43,8 @@ final class Form
 
     /**
      * A check over several fields, once each field passed its own: `rule` gets the values the record will hold
-     * after the write (the record's, with the checked input on top; a new record's: the input and the defaults)
-     * and the record (null on create and in an action without one). It returns messages by field key, one or a
+     * after the write (the record's, with the checked input on top; a new record's: the input, the defaults and,
+     * made through a relation, its keys) and the record (null on create and in an action without one). It returns messages by field key, one or a
      * list each (`:attribute` reads the field's label); none: valid. Every rule runs, in order, and their messages
      * make one 422:
      * `->rule(fn (array $values, ?Item $item) => $values['parent_id'] === $values['id'] ? ['parent_id' => 'Not itself.'] : [])`.
@@ -652,19 +652,24 @@ final class Form
      * What a create from `input` writes (`Source\Writes::create`): the defaults of the fields the user
      * can't write, then the checked input as the columns store it. Keys that aren't writable form fields
      * are ignored (mass-assignment guard). `record`: a model's new record, which may already hold
-     * server-owned columns (presets); null for a custom source.
+     * server-owned columns (presets); null for a custom source. `joined`: the keys of the relation it is made
+     * through (`Relations::joining`), which the rules see and which win over the input.
      *
      * @throws ValidationError
      */
-    public function toCreate(array $input, ?object $record, object $user): array
+    public function toCreate(array $input, ?object $record, object $user, array $joined = []): array
     {
+        $fixed = [...$this->defaults, ...$joined];
         if ($record === null) {
-            return [...$this->defaults, ...$this->stored($this->validateValues($input, null, $user), null)];
+            $valid = $this->checked($input, $fixed, $fixed, true, null, $user);
+        } else {
+            // Set first, as presets are: validation then doesn't ask the user for what they can't write.
+            Backend::records()->fill($record, $fixed);
+            $valid = $this->checked($input, $this->storedOf($record), [...self::present($record, $this->all), ...$joined], true, $record, $user);
         }
-        // Set first, as presets are: validation then doesn't ask the user for what they can't write.
-        Backend::records()->fill($record, $this->defaults);
 
-        return [...$this->defaults, ...$this->stored($this->validate($input, $record, $user), $record)];
+        // The relation's own attributes win over the form's: a new order of this customer is this customer's.
+        return [...$this->defaults, ...$this->stored($valid, $record), ...$joined];
     }
 
     /**
