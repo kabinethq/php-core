@@ -72,6 +72,11 @@ final class FakeFiles implements Files
         throw new BadMethodCallException(__METHOD__);
     }
 
+    public function directories(string $directory): array
+    {
+        throw new BadMethodCallException(__METHOD__);
+    }
+
     public function delete(array $paths): void
     {
         throw new BadMethodCallException(__METHOD__);

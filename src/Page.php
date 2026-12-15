@@ -58,7 +58,19 @@ abstract class Page
         return array_values(array_filter($this->actions(), fn (Action $action) => $action->allows($user)));
     }
 
-    /** Who may open the page: its menu entry and its schema. Everyone by default. */
+    /**
+     * Its own API, for a `Block::component` on it, keyed by method and name: `'GET files'` answers
+     * `GET /pages/{page}/endpoints/files`, `'POST upload'` a `POST` there. Only whoever may open the page
+     * calls them; a `GET` must change nothing.
+     *
+     * @return array<string, \Closure(\Kabinet\Http\Request): \Kabinet\Http\Response>
+     */
+    public function endpoints(): array
+    {
+        return [];
+    }
+
+    /** Who may open the page: its menu entry, its schema and its endpoints. Everyone by default. */
     public function allows(object $user): bool
     {
         return true;

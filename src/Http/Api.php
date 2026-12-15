@@ -170,6 +170,25 @@ final class Api
         return Response::json($effect === null ? new stdClass : ['effect' => $effect]);
     }
 
+    /** A page's own `GET` endpoint (`Page::endpoints`), for a user who may open the page. */
+    public function pageGet(Request $request, string $page, string $endpoint): Response
+    {
+        return $this->endpoint($request, $page, "GET {$endpoint}");
+    }
+
+    /** A page's own `POST` endpoint, as `pageGet`. */
+    public function pagePost(Request $request, string $page, string $endpoint): Response
+    {
+        return $this->endpoint($request, $page, "POST {$endpoint}");
+    }
+
+    private function endpoint(Request $request, string $page, string $endpoint): Response
+    {
+        $handler = $this->kabinet->getPage($page, $request->user)->endpoints()[$endpoint] ?? throw new HttpError(404);
+
+        return $handler($request);
+    }
+
     private static function perProtocol(array $schema): Response
     {
         return Response::json($schema, headers: ['Vary' => Protocol::HEADER]);

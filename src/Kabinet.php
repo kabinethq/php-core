@@ -663,6 +663,9 @@ final class Kabinet
     private function validateLeaf(array $block, string $where, array $allowed, array $tables): void
     {
         $fail = fn (string $why) => self::fail($where, $why, $block);
+        if ($block['type'] === 'component') {
+            return;
+        }
         if ($block['type'] === 'metric') {
             [$resource] = $this->metrics[$block['name']] ?? $fail("no metric `{$block['name']}` in the panel");
             // The card sends the table's filters to the metric's endpoint: they must be its resource's.
@@ -762,6 +765,9 @@ final class Kabinet
             return $block['children'] === [] ? null : $block;
         }
 
+        if ($block['type'] === 'component') {
+            return $block;
+        }
         if ($block['type'] === 'metric') {
             return $this->showsMetric($block['name'], $user)
                 ? [...$this->metrics[$block['name']][1]->schema(), ...array_intersect_key($block, ['table' => true])]

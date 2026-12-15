@@ -41,6 +41,9 @@ interface Files
     /** @return list<string> the files in `directory` */
     public function files(string $directory): array;
 
+    /** @return list<string> the directories in `directory` */
+    public function directories(string $directory): array;
+
     /** @param  list<string>  $paths */
     public function delete(array $paths): void;
 

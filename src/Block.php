@@ -113,6 +113,20 @@ final class Block
         return self::omitNull(['type' => 'metric', 'name' => $name, 'table' => $table]);
     }
 
+    /**
+     * The app's or a plugin's own frontend component, named `vendor/Component`, with `props`: a screen of its
+     * own (a file library, a report) on a page. It talks to the page's `endpoints()`; the server shows it to
+     * whoever may open the page.
+     */
+    public static function component(string $name, array $props = []): array
+    {
+        if (preg_match('~^[a-z][a-z0-9-]*/[A-Z][A-Za-z0-9]*$~', $name) !== 1) {
+            throw new \InvalidArgumentException("A component block is named `vendor/Component`, not `{$name}`.");
+        }
+
+        return $props === [] ? ['type' => 'component', 'component' => $name] : ['type' => 'component', 'component' => $name, 'props' => $props];
+    }
+
     /** @internal @return list<array> the tree's leaf blocks (`table`, `form`, `infolist`, `actions`, `metric`), in order */
     public static function leaves(array $blocks): array
     {
