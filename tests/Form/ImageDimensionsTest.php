@@ -74,4 +74,14 @@ final class ImageDimensionsTest extends TestCase
 
         return new UploadedFile($name, $path, 100, valid: true);
     }
+
+    public function test_a_minimum_size_refuses_a_smaller_image(): void
+    {
+        $field = ImageUpload::make('a')->dimensions(maxWidth: 1200, maxHeight: 630, minWidth: 600, minHeight: 315);
+
+        $this->assertSame('The image must be at least 600 pixels wide.', $field->refusal(self::png(599, 400)));
+        $this->assertSame('The image must be at least 315 pixels high.', $field->refusal(self::png(800, 314)));
+        $this->assertNull($field->refusal(self::png(600, 315)));
+        $this->assertNull($field->refusal(self::png(1200, 630)));
+    }
 }

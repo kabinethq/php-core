@@ -34,7 +34,7 @@ class ImageUpload extends FileUpload
     ];
 
     /** @var array{?int, ?int, int|float|null, ?int, ?int} the largest width and height, in pixels, width / height, and the exact width and height */
-    private array $dimensions = [null, null, null, null, null];
+    private array $dimensions = [null, null, null, null, null, null, null];
 
     public static function make(string $key): static
     {
@@ -42,12 +42,12 @@ class ImageUpload extends FileUpload
     }
 
     /**
-     * The image's size, checked on upload: at most `maxWidth` × `maxHeight` pixels, and `ratio` its width
-     * over its height (`1`: a square, `16 / 9`), or exactly `width` × `height`. Null: any.
+     * The image's size, checked on upload: at least `minWidth` × `minHeight` and at most `maxWidth` × `maxHeight`
+     * pixels, and `ratio` its width over its height (`1`: a square, `16 / 9`), or exactly `width` × `height`. Null: any.
      */
-    public function dimensions(?int $maxWidth = null, ?int $maxHeight = null, int|float|null $ratio = null, ?int $width = null, ?int $height = null): static
+    public function dimensions(?int $maxWidth = null, ?int $maxHeight = null, int|float|null $ratio = null, ?int $width = null, ?int $height = null, ?int $minWidth = null, ?int $minHeight = null): static
     {
-        $this->dimensions = [$maxWidth, $maxHeight, $ratio, $width, $height];
+        $this->dimensions = [$maxWidth, $maxHeight, $ratio, $width, $height, $minWidth, $minHeight];
 
         return $this;
     }
@@ -74,7 +74,7 @@ class ImageUpload extends FileUpload
     /** Why the image at `path` is not the size `dimensions` asks for; null when it is. */
     private function sizeRefusal(string $path): ?string
     {
-        [$maxWidth, $maxHeight, $ratio, $exactWidth, $exactHeight] = $this->dimensions;
+        [$maxWidth, $maxHeight, $ratio, $exactWidth, $exactHeight, $minWidth, $minHeight] = $this->dimensions;
         if (array_filter($this->dimensions, fn ($limit) => $limit !== null) === []) {
             return null;
         }
@@ -89,6 +89,12 @@ class ImageUpload extends FileUpload
                 $exactWidth => $t->translate('The image must be :height pixels high.', ['height' => $exactHeight]),
                 default => $t->translate('The image must be :width × :height pixels.', ['width' => $exactWidth, 'height' => $exactHeight]),
             };
+        }
+        if ($minWidth !== null && $width < $minWidth) {
+            return $t->translate('The image must be at least :min pixels wide.', ['min' => $minWidth]);
+        }
+        if ($minHeight !== null && $height < $minHeight) {
+            return $t->translate('The image must be at least :min pixels high.', ['min' => $minHeight]);
         }
         if ($maxWidth !== null && $width > $maxWidth) {
             return $t->translate('The image must be at most :max pixels wide.', ['max' => $maxWidth]);
