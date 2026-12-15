@@ -12,6 +12,7 @@ use Kabinet\Form\Field;
 use Kabinet\Form\FileUpload;
 use Kabinet\Form\Form;
 use Kabinet\Form\RelationshipSelect;
+use Kabinet\Form\RichEditor;
 use Kabinet\Form\Select;
 use Kabinet\Key;
 use Kabinet\Kabinet;
@@ -626,6 +627,33 @@ final class Api
         return self::uploaded($request, $field, $record);
     }
 
+    /**
+     * A picture put into the rich editor `field` of a new record (`RichEditor::attachments`): kept on its disk at
+     * once, and its URL returned for the text. Who may create may put one in.
+     */
+    public function attachmentNew(Request $request, string $resource, string $field): Response
+    {
+        $user = $request->user;
+        $resource = $this->kabinet->get($resource, $user);
+        $editor = $resource->extendedForm()->for($user)->field($field);
+        $resource->creatable($user) || throw new HttpError(403);
+
+        return self::attached($request, $editor, $resource->newRecord($user));
+    }
+
+    /** A picture for the rich editor `field` of record `id`: as `attachmentNew`, for who may update it. */
+    public function attachment(Request $request, string $resource, string $id, string $field): Response
+    {
+        $user = $request->user;
+        $resource = $this->kabinet->get($resource, $user);
+        $record = self::findScoped($resource, $user, $id);
+        $editor = $resource->formOf($record)->for($user)->field($field);
+        self::expect($resource, $record, trashed: false);
+        self::authorize($resource, $user, 'update', $record);
+
+        return self::attached($request, $editor, $record);
+    }
+
     /** The new record form's field states (`Form::states`), for whoever may create. Writes nothing. */
     public function syncNew(Request $request, string $resource): Response
     {
@@ -674,6 +702,28 @@ final class Api
         $name = $field->storedName(self::fileName($file->name));
 
         return Response::json(['upload' => Backend::files()->upload($file, $name, $user, $record, $field->key), 'name' => $name], 201);
+    }
+
+    private static function attached(Request $request, ?Field $editor, object $record): Response
+    {
+        $picture = $editor instanceof RichEditor ? $editor->attachmentField() : null;
+        $picture ?? throw new HttpError(404);
+        $editor->isReadonlyFor($request->user) && throw new HttpError(403);
+        $file = $request->files['file'] ?? null;
+        $file = $file instanceof UploadedFile ? $file : null;
+        $refusal = $picture->refusal($file);
+        $refusal === null || throw ValidationError::withMessages(['file' => $refusal]);
+
+        $files = $picture->files($record);
+        $path = $picture->pathFor($picture->storedName(self::fileName($file->name)));
+        $stream = fopen($file->path, 'rb');
+        try {
+            $files->writeStream($path, $stream);
+        } finally {
+            fclose($stream);
+        }
+
+        return Response::json(['url' => $files->url($path)], 201);
     }
 
     /**

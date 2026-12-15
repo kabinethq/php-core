@@ -64,6 +64,29 @@ class RichEditor extends TextInput
     /** @var list<string> which of `allow`, `disallow` and `raw` were called: one at most */
     private array $chosen = [];
 
+    /** How pictures put into the editor are checked and where they go (`attachments`); null: the editor takes none. */
+    private ?ImageUpload $attachments = null;
+
+    /**
+     * Pictures put into the editor (pasted, dropped or picked) are uploaded at once to `disk` under `directory`, under
+     * generated names, and the text holds their URLs (`Files::url`): the disk must serve its files. They are checked
+     * as an ImageUpload's; `maxSize` in bytes. The markup keeps `<img>` with `src`, `alt`, `width` and `height`.
+     * A picture taken out of the text, or put into a form never saved, stays on the disk.
+     */
+    public function attachments(string $disk, string $directory = '', ?int $maxSize = null): static
+    {
+        $image = ImageUpload::make($this->key)->disk($disk)->directory($directory === '' ? null : $directory)->hashedName();
+        $this->attachments = $maxSize === null ? $image : $image->maxSize($maxSize);
+
+        return $this;
+    }
+
+    /** The checks and the disk of pictures put into the editor, or null when it takes none. */
+    public function attachmentField(): ?ImageUpload
+    {
+        return $this->attachments;
+    }
+
     /**
      * BASIC and `elements` too, and `attributes` on every element kept: markup existing content relies on, such as
      * `->allow(['div', 'span'], ['class', 'style'])`. Nothing that runs (`script`, an `on…` handler) is allowed:
@@ -126,6 +149,9 @@ class RichEditor extends TextInput
     {
         unset($this->props['markup'], $this->props['raw']);
         $this->props = [...$this->props, ...$this->markupProps()];
+        if ($this->attachments !== null) {
+            $this->props['attachments'] = ['accept' => $this->attachments->props['accept'], 'max_size' => $this->attachments->props['max_size']];
+        }
         if (self::$editor !== null && ! $this->hasComponent()) {
             $this->component(...self::$editor);
         }
@@ -188,12 +214,27 @@ class RichEditor extends TextInput
         if (isset($markup['disallow'])) {
             $attributes = array_values(array_diff(self::WIDE_ATTRIBUTES, $markup['disallow']['attributes']));
 
-            return array_fill_keys(array_diff(self::WIDE_ELEMENTS, $markup['disallow']['elements']), $attributes);
+            return $this->withPictures(array_fill_keys(array_diff(self::WIDE_ELEMENTS, $markup['disallow']['elements']), $attributes));
         }
         ['elements' => $elements, 'attributes' => $attributes] = $markup['allow'] ?? ['elements' => [], 'attributes' => []];
         $kept = [];
         foreach ([...array_keys(self::BASIC), ...$elements] as $element) {
             $kept[$element] = array_values(array_unique([...self::BASIC[$element] ?? [], ...$attributes]));
+        }
+
+        return $this->withPictures($kept);
+    }
+
+    /**
+     * `kept` and, for an editor that takes pictures (`attachments`), `<img>` with what a picture needs.
+     *
+     * @param  array<string, list<string>>  $kept
+     * @return array<string, list<string>>
+     */
+    private function withPictures(array $kept): array
+    {
+        if ($this->attachments !== null) {
+            $kept['img'] = array_values(array_unique([...$kept['img'] ?? [], 'src', 'alt', 'width', 'height']));
         }
 
         return $kept;

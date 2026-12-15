@@ -303,12 +303,17 @@ final class Form
         return null;
     }
 
-    /** @return list<array{Files, string}> `record`'s files: each one's disk and path there */
+    /**
+     * `record`'s files: each one's disk and path there. Not its to-one related record's (`info.cover`): that record
+     * may outlive it, and its column would then name a file that's gone.
+     *
+     * @return list<array{Files, string}>
+     */
     public function files(object $record): array
     {
         $files = [];
         foreach ($this->fields as $field) {
-            $path = $field instanceof FileUpload ? $field->pathOf($record) : null;
+            $path = $field instanceof FileUpload && ! str_contains($field->key, '.') ? $field->pathOf($record) : null;
             if ($path !== null) {
                 $files[] = [$field->files($record), $path];
             }

@@ -92,6 +92,12 @@ class FileUpload extends Field
         return $this->hashedName ? bin2hex(random_bytes(16)).'.'.strtolower(pathinfo($name, PATHINFO_EXTENSION)) : $name;
     }
 
+    /** Where a file named `name` goes when kept as it comes, with no upload id of its own (`RichEditor::attachments`). */
+    public function pathFor(string $name): string
+    {
+        return ltrim("{$this->directory}/{$name}", '/');
+    }
+
     /** The disk of `record`'s file in this field; null: the panel's. */
     public function diskOf(object $record): ?string
     {
@@ -104,9 +110,18 @@ class FileUpload extends Field
         return Backend::files()->on($this->diskOf($record));
     }
 
-    /** The path of `record`'s stored file in this field, also inside a JSON column (`images->cover`), or null. */
+    /**
+     * The path of `record`'s stored file in this field, or null: also inside a JSON column (`images->cover`), or in a
+     * column of its to-one related record (`info.cover`, as `Form::relatedValues` reads it).
+     */
     public function pathOf(object $record): ?string
     {
+        if (str_contains($this->key, '.')) {
+            [$relation, $column] = explode('.', $this->key, 2);
+
+            return JsonKey::read(Backend::records()->stored(Backend::relations()->one($record, $relation)), $column);
+        }
+
         return JsonKey::read(Backend::records()->stored($record), $this->key);
     }
 

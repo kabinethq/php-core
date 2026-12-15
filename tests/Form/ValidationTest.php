@@ -54,6 +54,12 @@ final class ValidationTest extends TestCase
         $this->assertErrors(['qty' => ['The Qty field must be at least 1.']], Form::make([NumberInput::make('qty')->min(1)]), ['qty' => 0]);
     }
 
+    public function test_a_number_above_max_fails(): void
+    {
+        $this->assertErrors(['port' => ['The Port field must not be greater than 65535.']], Form::make([NumberInput::make('port')->max(65535)]), ['port' => 65536]);
+        $this->assertSame(65535, NumberInput::make('port')->max(65535)->schema('posts')['props']['max']);
+    }
+
     public function test_min_rejects_a_value_that_is_not_a_number(): void
     {
         $this->assertErrors(['qty' => ['The Qty field must be a number.']], Form::make([NumberInput::make('qty')->min(1)]), ['qty' => 'many']);

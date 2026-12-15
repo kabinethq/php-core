@@ -63,6 +63,11 @@ final class Rule
         return new self(fn (int|float|string $value) => $value + 0 >= $min ? null : 'The :attribute field must be at least :min.', params: ['min' => $min]);
     }
 
+    public static function max(int|float $max): self
+    {
+        return new self(fn (int|float|string $value) => $value + 0 <= $max ? null : 'The :attribute field must not be greater than :max.', params: ['max' => $max]);
+    }
+
     /**
      * One of `values`, compared as text: `7` passes for `"7"`, and a JSON type check after the rules
      * rejects what shouldn't. Strictly, as text: PHP's loose `==` takes `"1e1"` for `"10"`.

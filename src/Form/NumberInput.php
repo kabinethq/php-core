@@ -18,6 +18,13 @@ class NumberInput extends Field
         return $this->prop('min', $min);
     }
 
+    public function max(int|float $max): static
+    {
+        array_push($this->rules, Rule::numeric(), Rule::max($max));
+
+        return $this->prop('max', $max);
+    }
+
     /** A number stored as text (`"1"` in a JSON column, as Nova writes it) reaches the form as one. */
     public function present(mixed $value): mixed
     {

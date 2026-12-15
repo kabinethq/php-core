@@ -52,6 +52,11 @@ final class FakeFiles implements Files
         throw new BadMethodCallException(__METHOD__);
     }
 
+    public function url(string $path): string
+    {
+        throw new BadMethodCallException(__METHOD__);
+    }
+
     public function exists(string $path): bool
     {
         throw new BadMethodCallException(__METHOD__);

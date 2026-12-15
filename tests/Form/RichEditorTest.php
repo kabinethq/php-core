@@ -23,6 +23,15 @@ final class RichEditorTest extends TestCase
         $this->assertArrayNotHasKey('markup', RichEditor::make('body')->schema('posts')['props'] ?? []);
     }
 
+    public function test_an_editor_that_takes_pictures_keeps_them_and_only_safe_sources(): void
+    {
+        $editor = RichEditor::make('body')->attachments('public', 'articles');
+
+        $this->assertSame('<p><img src="https://cdn.example.com/a.png" alt="a" width="4" /></p>', $editor->present('<p><img src="https://cdn.example.com/a.png" alt="a" width="4" onerror="x()"></p>'));
+        $this->assertSame('<p><img /></p>', $editor->present('<p><img src="javascript:alert(1)"></p>'));
+        $this->assertSame('<p>a</p>', RichEditor::make('body')->present('<p><img src="https://cdn.example.com/a.png">a</p>'), 'without attachments, no img');
+    }
+
     public function test_scripts_handlers_styles_and_unsafe_links_are_removed(): void
     {
         $clean = RichEditor::make('body')->present('<p onclick="x()" style="color:red">hi<script>alert(1)</script><a href="javascript:alert(1)">a</a><img src=x onerror=y></p>');

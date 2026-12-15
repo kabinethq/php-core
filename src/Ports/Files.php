@@ -30,6 +30,9 @@ interface Files
 
     public function exists(string $path): bool;
 
+    /** Where anyone reaches the file on a disk that serves its files (Laravel: `Storage::url`). */
+    public function url(string $path): string;
+
     /** The file's first `bytes` bytes. */
     public function head(string $path, int $bytes): string;
 
