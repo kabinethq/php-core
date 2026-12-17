@@ -3,6 +3,7 @@
 namespace Kabinet\Tests\Form;
 
 use InvalidArgumentException;
+use Kabinet\Form\ColorInput;
 use Kabinet\Form\Form;
 use Kabinet\Form\KeyValueInput;
 use Kabinet\Form\TextInput;
@@ -62,6 +63,17 @@ final class TextAndPairsTest extends TestCase
         $this->assertSame('{"1":"one","a":"b"}', json_encode($field->present('{"1":"one","a":"b"}')));
         $this->assertSame(['label' => 'Replacements', 'key_label' => 'Find', 'value_label' => 'Replace with'], $field->schema('letters')['props']);
         $this->assertSame('KeyValueInput', $field->schema('letters')['component']);
+    }
+
+    public function test_a_colour_is_rrggbb_in_lower_case(): void
+    {
+        $form = Form::make([ColorInput::make('color')]);
+
+        $this->assertSame(['color' => '#1a2b3c'], $form->toCreate(['color' => '#1a2b3c'], null, $this->user));
+        foreach (['#1A2B3C', '1a2b3c', '#abc', 'red', 5] as $wrong) {
+            $this->assertRejected(['color' => ['The Color field must be a colour such as #1a2b3c.']], $form, ['color' => $wrong]);
+        }
+        $this->assertSame('#aabbcc', ColorInput::make('color')->present('#AABBCC'));
     }
 
     private function assertRejected(array $errors, Form $form, array $data): void
