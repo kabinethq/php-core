@@ -46,6 +46,14 @@ final class RealtimeTest extends TestCase
         $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/D', Realtime::centrifugoToken('7', 'secret'));
     }
 
+    public function test_a_subscription_token_names_its_channel(): void
+    {
+        $claims = self::decode(explode('.', Realtime::centrifugoSubscriptionToken('7', 'orders', 'secret'))[1]);
+
+        $this->assertSame('7', $claims['sub']);
+        $this->assertSame('orders', $claims['channel']);
+    }
+
     private static function decode(string $part): array
     {
         return json_decode(base64_decode(strtr($part, '-_', '+/')), true);

@@ -4,7 +4,7 @@ namespace Kabinet;
 
 /**
  * What the protocol fixes about realtime, whatever sends the push: the user's own channel as each
- * transport names it, the event, and Centrifugo's connection token. Channels are `kabinet.users.{id}`;
+ * transport names it, the event, and Centrifugo's tokens. Channels are `kabinet.users.{id}`;
  * a transport adds only what it requires (Pusher `private-`, Centrifugo `#` before a user's id).
  */
 final class Realtime
@@ -43,7 +43,21 @@ final class Realtime
      */
     public static function centrifugoToken(string $userId, string $secret): string
     {
-        $claims = ['sub' => $userId, 'exp' => time() + self::TOKEN_TTL];
+        return self::jwt(['sub' => $userId], $secret);
+    }
+
+    /**
+     * The token to join `channel`, any but the user's own: the app has already allowed it. Signed with the
+     * same secret (Centrifugo's default when no `client.subscription_token` key is set).
+     */
+    public static function centrifugoSubscriptionToken(string $userId, string $channel, string $secret): string
+    {
+        return self::jwt(['sub' => $userId, 'channel' => $channel], $secret);
+    }
+
+    private static function jwt(array $claims, string $secret): string
+    {
+        $claims['exp'] = time() + self::TOKEN_TTL;
         $signed = self::base64url(json_encode(['typ' => 'JWT', 'alg' => 'HS256'])).'.'.self::base64url(json_encode($claims));
 
         return $signed.'.'.self::base64url(hash_hmac('sha256', $signed, $secret, true));
