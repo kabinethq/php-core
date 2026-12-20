@@ -17,13 +17,17 @@ use LogicException;
  */
 class SelectFilter extends Filter
 {
-    /** @var array<string|int, string>|class-string<BackedEnum&HasLabel> */
-    private array|string $options = [];
+    /** @var array<string|int, string>|class-string<BackedEnum&HasLabel>|Closure */
+    private array|string|Closure $options = [];
 
     private ?Relationship $relationship = null;
 
-    /** @param  array<string|int, string>|class-string<BackedEnum&HasLabel>  $options  value => label, or an enum */
-    public function options(array|string $options): static
+    /**
+     * value => label, an enum, or a closure that returns either: read on each request that needs them.
+     *
+     * @param  array<string|int, string>|class-string<BackedEnum&HasLabel>|Closure(): array  $options
+     */
+    public function options(array|string|Closure $options): static
     {
         $this->options = $options;
 
@@ -71,6 +75,9 @@ class SelectFilter extends Filter
     /** An option's `depends` names only the filter's dependencies: the client sends no other parent. */
     public function validate(string $where): void
     {
+        if ($this->options instanceof Closure) {
+            return;
+        }
         foreach (array_diff(Options::parents($this->options), $this->dependencies()) as $parent) {
             throw new LogicException("{$where} filter `{$this->key}`: an option depends on `{$parent}`, which is not in `depends_on`.");
         }

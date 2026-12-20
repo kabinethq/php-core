@@ -74,6 +74,6 @@ class CheckboxList extends Field
 
     private function optionList(): array
     {
-        return Options::schema($this->options instanceof Closure ? ($this->options)() : $this->options);
+        return Options::schema($this->options);
     }
 }

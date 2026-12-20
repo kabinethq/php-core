@@ -3,20 +3,25 @@
 namespace Kabinet;
 
 use BackedEnum;
+use Closure;
 
 /**
  * Fixed choices for `Select`, `BadgeColumn` and `SelectFilter`: a value => label list, an enum, or the
- * options as the schema carries them, which may say when they apply (`depends`).
+ * options as the schema carries them, which may say when they apply (`depends`); or a closure that returns
+ * any of these, read each time the options are needed, for options from the database.
  */
 final class Options
 {
     /**
      * `[{ "value": "draft", "label": "Draft" }, …]`, as a schema carries them.
      *
-     * @param  array<string|int, string|array>|class-string<BackedEnum&HasLabel>  $options
+     * @param  array<string|int, string|array>|class-string<BackedEnum&HasLabel>|Closure(): array  $options
      */
-    public static function schema(array|string $options): array
+    public static function schema(array|string|Closure $options): array
     {
+        if ($options instanceof Closure) {
+            $options = $options();
+        }
         if (is_string($options)) {
             return array_map(fn (BackedEnum&HasLabel $case) => ['value' => (string) $case->value, 'label' => $case->label()], $options::cases());
         }
@@ -48,7 +53,7 @@ final class Options
      * @param  array<string|int, string>|class-string<BackedEnum&HasLabel>  $options
      * @return list<string>
      */
-    public static function values(array|string $options): array
+    public static function values(array|string|Closure $options): array
     {
         return array_map(fn (array $option) => (string) $option['value'], self::schema($options));
     }
@@ -61,7 +66,7 @@ final class Options
      * @param  array<string, string>  $depends  see `Dependencies::of`
      * @return list<string>
      */
-    public static function matching(array|string $options, array $depends): array
+    public static function matching(array|string|Closure $options, array $depends): array
     {
         $matching = array_filter(self::schema($options), function (array $option) use ($depends) {
             foreach ($option['depends'] ?? [] as $parent => $values) {
@@ -81,7 +86,7 @@ final class Options
      *
      * @return list<string>
      */
-    public static function parents(array|string $options): array
+    public static function parents(array|string|Closure $options): array
     {
         return array_values(array_unique(array_merge([], ...array_map(fn (array $option) => array_keys($option['depends'] ?? []), self::schema($options)))));
     }
