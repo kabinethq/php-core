@@ -8,6 +8,8 @@ use Kabinet\Extension;
 use Kabinet\Form\Field;
 use Kabinet\Form\Form;
 use Kabinet\Form\TextInput;
+use Kabinet\Http\Api;
+use Kabinet\Http\Request;
 use Kabinet\Kabinet;
 use Kabinet\Resource;
 use Kabinet\Table\Table;
@@ -218,5 +220,17 @@ final class PlacingTabs extends Resource
             'index' => [Block::table(self::NAME)],
             'edit' => [Block::tabs([Block::tab('Phones', []), ...$this->extensionTabs('client'), Block::tab('Groups', [])])],
         ];
+    }
+
+    public function test_plugins_keys_go_under_extensions_and_two_with_one_key_clash(): void
+    {
+        $kabinet = (new Kabinet)->resource(Products::class)->extendSchema(fn () => ['history' => true]);
+        $schema = (new Api($kabinet))->schema(new Request($this->user), 'products')->data;
+        $this->assertSame(['history' => true], $schema['extensions']);
+        $this->assertArrayNotHasKey('history', $schema);
+
+        $kabinet->extendSchema(fn () => ['history' => false]);
+        $this->expectExceptionMessage('Resource `products` schema: two plugins add `history`.');
+        (new Api($kabinet))->schema(new Request($this->user), 'products');
     }
 }

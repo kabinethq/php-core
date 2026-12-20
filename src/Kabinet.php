@@ -136,8 +136,8 @@ final class Kabinet
     }
 
     /**
-     * Keys merged into every resource schema, such as `fn ($resource) => ['history' => true]` for the
-     * resources a plugin serves.
+     * Keys a plugin adds to every resource schema, under `extensions`, such as `fn ($resource) => ['history' => true]`
+     * for the resources it serves. Two plugins giving one key is an error.
      *
      * @param  Closure(\Kabinet\Resource, object): array  $extra
      */
@@ -148,10 +148,18 @@ final class Kabinet
         return $this;
     }
 
-    /** What plugins add to `resource`'s schema for `user` (`extendSchema`). */
+    /** What plugins add to `resource`'s schema for `user` (`extendSchema`), its `extensions`. */
     public function schemaExtras(Resource $resource, object $user): array
     {
-        return array_merge(...array_map(fn (Closure $extra) => $extra($resource, $user), $this->schemaExtras));
+        $all = [];
+        foreach ($this->schemaExtras as $extra) {
+            foreach ($extra($resource, $user) as $key => $value) {
+                array_key_exists($key, $all) && throw new LogicException("Resource `".$resource::NAME."` schema: two plugins add `{$key}`.");
+                $all[$key] = $value;
+            }
+        }
+
+        return $all;
     }
 
     /**
@@ -517,7 +525,7 @@ final class Kabinet
                     'edit' => ['form', 'actions', 'record_filter', 'relation'],
                     default => isset($resource->recordPagesByName()[$screen]) ? ['infolist', 'actions', 'record_filter', 'relation'] : [],
                 };
-                $this->validateTree($blocks, "Resource `{$name}` page `{$screen}`", $allowed, $resource);
+                $this->validateTree($blocks, "Resource `{$name}` page `{$screen}`", $allowed, $resource, $resource->recordPagesByName()[$screen] ?? null);
             }
         }
 
@@ -570,8 +578,9 @@ final class Kabinet
     /**
      * @param  list<string>  $allowed  what only some trees may hold: `form`, `infolist`, `actions`, `record_filter`, `relation`
      * @param  Resource|null  $owner  the resource whose page it is
+     * @param  RecordPage|null  $page  that page, when it is one of the resource's own record pages
      */
-    private function validateTree(array $blocks, string $where, array $allowed, ?Resource $owner = null): void
+    private function validateTree(array $blocks, string $where, array $allowed, ?Resource $owner = null, ?RecordPage $page = null): void
     {
         $this->validateGrids($blocks, $where);
         $leaves = Block::leaves($blocks);
@@ -581,7 +590,7 @@ final class Kabinet
         foreach ($leaves as $block) {
             $this->validateLeaf($block, $where, $allowed, $byId);
             if (isset($block['relation'])) {
-                $this->validateRelation($block, $where, $allowed, $owner);
+                $this->validateRelation($block, $where, $allowed, $owner, $page);
             }
         }
     }
@@ -591,7 +600,7 @@ final class Kabinet
      * lists. What it is (has-many, many-to-many) and its foreign key come from the model; one relation
      * is listed by one resource, which is what `via` names.
      */
-    private function validateRelation(array $block, string $where, array $allowed, ?Resource $owner): void
+    private function validateRelation(array $block, string $where, array $allowed, ?Resource $owner, ?RecordPage $page): void
     {
         $fail = fn (string $why) => self::fail($where, $why, $block);
         in_array('relation', $allowed, true) && $owner !== null || $fail('`relation` belongs only on a resource\'s view and edit pages');
@@ -607,6 +616,8 @@ final class Kabinet
             'resource' => $block['resource'], 'links' => $many['links'], 'foreign_key' => $many['foreign_key'],
             'keys' => $many['keys'] ?? array_filter([$many['foreign_key']]),
             'pivot' => $this->pivotForm($block, $many, $fail),
+            // The pages listing it; null for the view or edit page, which the resource's policy alone guards.
+            'pages' => [...$this->relations[$owner::NAME][$name]['pages'] ?? [], $page],
         ];
     }
 
@@ -648,7 +659,26 @@ final class Kabinet
         $parent = $this->relationOf($name, $relation, $user);
         $parent[1]['resource'] === $child::NAME || throw new HttpError(404);
 
-        return $list->within($parent[0]->find($user, $id) ?? throw new HttpError(404), $relation);
+        $record = $parent[0]->find($user, $id) ?? throw new HttpError(404);
+        self::expectListed($parent[1], $user, $record);
+
+        return $list->within($record, $relation);
+    }
+
+    /**
+     * A relation that only record pages with their own `authorize` list is theirs: `user` reaches it on
+     * `record` only through a page that lets them in (403 otherwise, as the page itself answers).
+     *
+     * @param  array{pages: list<?RecordPage>}  $relation
+     */
+    public static function expectListed(array $relation, object $user, object $record): void
+    {
+        foreach ($relation['pages'] as $page) {
+            if ($page === null || $page->allows($user, $record)) {
+                return;
+            }
+        }
+        throw new HttpError(403);
     }
 
     /**

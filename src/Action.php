@@ -4,6 +4,7 @@ namespace Kabinet;
 
 use Closure;
 use Kabinet\Form\Field;
+use Kabinet\Form\FileInput;
 use Kabinet\Form\Form;
 use Kabinet\Form\MorphToSelect;
 use Kabinet\Form\RelationshipSelect;
@@ -366,17 +367,17 @@ final class Action
     {
         $result = new BulkResult(count($ids));
         $found = [];
-        foreach ($ids as $id) {
-            $record = $resource->find($user, $id);
-            $reason = $record === null ? 'not_found' : Trash::refusal($record, $this->trashed)
-                ?? (Backend::access()->allows($user, $this->getAbility(), $record) ? null : 'forbidden');
-            $reason === null ? $found[] = [$id, $record] : $result->add($id, $reason);
-        }
-        if ($found === []) {
-            return $result;
-        }
         try {
-            Backend::records()->transaction(fn () => ($this->handler)($user, array_column($found, 1), $values));
+            // The records are checked locked, in the handler's transaction: as they are when it runs.
+            Backend::records()->transaction(function () use ($resource, $user, $ids, $values, $result, &$found) {
+                foreach ($ids as $id) {
+                    $record = $resource->find($user, $id, lock: true);
+                    $reason = $record === null ? 'not_found' : Trash::refusal($record, $this->trashed)
+                        ?? (Backend::access()->allows($user, $this->getAbility(), $record) ? null : 'forbidden');
+                    $reason === null ? $found[] = [$id, $record] : $result->add($id, $reason);
+                }
+                $found === [] || ($this->handler)($user, array_column($found, 1), $values);
+            });
             $reason = null;
         } catch (Throwable $failure) {
             $reason = self::refusal($failure)?->getMessage();
@@ -501,7 +502,13 @@ final class Action
      */
     public function attempt(Resource $resource, object $user, string $id, array $values): ?string
     {
-        $record = $resource->find($user, $id);
+        // The record is checked locked, in the transaction it is changed in: as it is when the handler runs.
+        return Backend::records()->transaction(fn () => $this->attemptLocked($resource, $user, $id, $values));
+    }
+
+    private function attemptLocked(Resource $resource, object $user, string $id, array $values): ?string
+    {
+        $record = $resource->find($user, $id, lock: true);
         if ($record === null) {
             return 'not_found';
         }
@@ -590,6 +597,14 @@ final class Action
             if ($field instanceof RelationshipSelect || $field instanceof MorphToSelect) {
                 throw new LogicException("{$where} action `{$this->name}` field `{$field->key}`: a page action's form has no related records to pick; use a `Select` with options.");
             }
+        }
+        foreach ($this->form as $field) {
+            // Its options hang off the record's model: only a record action has one.
+            $field instanceof RelationshipSelect && ! $field->getRelationship()->isReference() && $this->target !== self::RECORD
+                && throw new LogicException("{$where} action `{$this->name}` field `{$field->key}`: a relationship of the model needs the record of a record action; pick from a resource with `to()`.");
+            // A file goes in a multipart body, which only standalone and page actions are sent as.
+            $field instanceof FileInput && in_array($this->target, [self::RECORD, self::BULK], true)
+                && throw new LogicException("{$where} action `{$this->name}` field `{$field->key}`: a file goes with a standalone action only.");
         }
         Form::make($this->form)->validateDependencies("{$where} action `{$this->name}`");
     }

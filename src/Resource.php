@@ -350,7 +350,11 @@ abstract class Resource
     {
         $source = $this->source();
         $table = $this->extendedTable()->for($user);
-        $page = $source->list($source instanceof ModelSource ? $table->paging($list) : $table->resolve($list, $user), $user);
+        $page = $source->list(match (true) {
+            $source instanceof ModelSource => $table->paging($list),
+            $list->resolved => $list,
+            default => $table->resolve($list, $user),
+        }, $user);
         // A plain row as an object, as a computed column's or a display's closure takes a record.
         $records = array_map(fn (object|array $record) => is_array($record) ? (object) $record : $record, [...$page->records]);
         if (! $table->isPaginated() && count($records) > Page::LIMIT) {
@@ -433,14 +437,13 @@ abstract class Resource
     /**
      * The live records `user` may see as their list shows them for `list`: searched, filtered and in
      * its order, all pages. A bad sort or filter is a 422, as on the list. Without a model there's no
-     * query: `list` itself, checked, for `list()` to read a page at a time (a standalone action's records).
+     * query: `list` checked and parsed, as a custom source's `list` gets it, for `list()` to read a page at a time
+     * (a standalone action's records).
      */
     public function listed(object $user, ListQuery $list): object
     {
         if (! $this->hasModel()) {
-            $this->extendedTable()->for($user)->resolve($list, $user);
-
-            return $list;
+            return $this->extendedTable()->for($user)->resolve($list, $user);
         }
         $query = $this->scope($user, $this->query());
         if ($list->parent !== null) {

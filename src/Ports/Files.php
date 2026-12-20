@@ -25,7 +25,7 @@ interface Files
      */
     public function take(string $id, ?string $directory = null): string;
 
-    /** Deletes the uploads no save took before `before`, files and all; returns how many. */
+    /** Deletes the uploads no save took before `before`, files and all, and downloads made before it; returns how many uploads. */
     public function prune(\DateTimeInterface $before): int;
 
     public function exists(string $path): bool;

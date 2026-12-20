@@ -118,6 +118,15 @@ class RelationshipSelect extends Field
         return $this->relationship->isReference() ? '' : ($record ?? self::noRecord($this->key))::class;
     }
 
+    /** `multiple`: the cell's text as a JSON list, as multipart sends it; other text stays text, for "must be a list". */
+    public function fromCell(mixed $cell): mixed
+    {
+        $value = parent::fromCell($cell);
+        $keys = $this->multiple && is_string($value) ? json_decode($value, true) : null;
+
+        return is_array($keys) ? $keys : $value;
+    }
+
     /** A foreign key travels as a key: a string, whatever the column holds. */
     public function present(mixed $value): mixed
     {

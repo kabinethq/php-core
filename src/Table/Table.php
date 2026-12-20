@@ -399,6 +399,7 @@ final class Table
             $filters,
             array_map(fn (Column $column) => $column->key, $this->searchColumns()),
             $summaries,
+            resolved: true,
         );
     }
 

@@ -54,6 +54,14 @@ final class DateLimitsTest extends TestCase
             fn () => $form->validateValues(['call_on' => '2026-12-25'], ['deadline' => '2026-12-24', 'call_on' => null], $this->user));
     }
 
+    public function test_moving_the_bound_alone_rechecks_the_stored_date_it_limits(): void
+    {
+        $form = Form::make([DatePicker::make('deadline'), DatePicker::make('call_on')->maxDate('deadline')]);
+
+        $this->expectValidationErrors(['call_on' => ['The Call on field must be a date before or equal to 2026-12-20.']],
+            fn () => $form->validateValues(['deadline' => '2026-12-20'], ['deadline' => '2026-12-24', 'call_on' => '2026-12-22'], $this->user));
+    }
+
     public function test_a_moment_bound_is_its_day_in_the_panel_s_zone(): void
     {
         Backend::timezone('Europe/Kyiv');

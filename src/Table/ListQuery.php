@@ -34,6 +34,8 @@ final readonly class ListQuery
         /** The record whose `relation` the list is narrowed to, once the panel resolved `via`. */
         public ?object $parent = null,
         public ?string $relation = null,
+        /** Checked and parsed by the table (`Table::resolve`): what a custom source gets, read again as it is. */
+        public bool $resolved = false,
     ) {}
 
     /** The same query, narrowed to `parent`'s related records in `relation`. */

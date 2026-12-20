@@ -487,7 +487,7 @@ final class Form
         $values = [...$present, ...$changes];
         $shown = array_filter($this->writable(), fn (Field $field) => $field->isShownFor($values));
         $checked = array_filter($shown, fn (Field $field) => ! isset($held[$field->key]) && ($creating || array_key_exists($field->key, $changes)
-            || array_intersect([...$field->reads(), ...$field->syncOn(), ...$field->uniqueWhere()], array_keys($changes)) !== []));
+            || array_intersect([...$field->reads(), ...$field->syncOn(), ...$field->uniqueWhere(), ...$field->limitFields()], array_keys($changes)) !== []));
         // One checked only because it reads a change holds its stored value as the client sees it, not input.
         $reread = $creating ? [] : array_values(array_diff(array_map(fn (Field $field) => $field->key, $checked), array_keys($changes)));
         // A create checks what came, as before: a field the model fills itself isn't required of the user.
@@ -583,10 +583,12 @@ final class Form
         // Types are checked after every rule, and only for fields whose rules passed, as in Rust:
         // so a field shows one message, and type messages come after rule messages.
         foreach ($fields as $field) {
-            if (isset($errors[$field->key]) || ! array_key_exists($field->key, $data) || ! $own($field)) {
+            if (isset($errors[$field->key]) || ! array_key_exists($field->key, $data)) {
                 continue;
             }
-            $message = $field->typeError($data[$field->key], $record, $nullable[$field->key] ?? false) ?? $field->limitError($data[$field->key], $values);
+            // A stored value checked again only for its limits: a bound it reads may have moved.
+            $type = $own($field) ? $field->typeError($data[$field->key], $record, $nullable[$field->key] ?? false) : null;
+            $message = $type ?? $field->limitError($data[$field->key], $values);
             if ($message !== null) {
                 $errors[$field->key] = [$message];
             }

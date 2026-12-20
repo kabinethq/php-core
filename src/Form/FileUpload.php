@@ -230,6 +230,15 @@ class FileUpload extends Field
         return [...parent::rules($record, $required, $user), $this->isUpload($record, $user)];
     }
 
+    /**
+     * What an upload is bound to: the field's key and its settings, so a file checked against one
+     * field's `accept` and `maxSize` can't be saved into another field of the same key that allows less.
+     */
+    public function uploadKey(): string
+    {
+        return $this->key.'#'.substr(md5(json_encode($this->props)), 0, 12);
+    }
+
     private function isUpload(?object $record, object $user): Rule
     {
         return Rule::of(function (mixed $value) use ($record, $user) {
@@ -238,7 +247,7 @@ class FileUpload extends Field
             }
             $id = is_array($value) && array_keys($value) === ['upload'] && is_string($value['upload']) ? $value['upload'] : null;
 
-            return $record === null || $id === null || ! Backend::files()->available($id, $user, $record, $this->key) ? self::INVALID : null;
+            return $record === null || $id === null || ! Backend::files()->available($id, $user, $record, $this->uploadKey()) ? self::INVALID : null;
         });
     }
 

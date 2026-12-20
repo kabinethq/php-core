@@ -116,6 +116,16 @@ final class SourcesTest extends TestCase
         }
     }
 
+    public function test_a_standalone_action_gets_the_query_parsed_as_the_list_does(): void
+    {
+        $report = new Report;
+        $query = $report->listed($this->user, ListQuery::of(['filter' => ['paid' => 'true']]));
+
+        $this->assertTrue($query->filter['paid']);
+        $report->list($this->user, $query);
+        $this->assertTrue(Report::$paid, 'read again as it is');
+    }
+
     public function test_a_list_without_pages_is_refused_over_the_limit_not_cut(): void
     {
         Report::$rows = Page::LIMIT + 1;

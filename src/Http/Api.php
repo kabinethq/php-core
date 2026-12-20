@@ -111,8 +111,14 @@ final class Api
             'actions' => array_map(fn (Action $action) => $action->schema($resource::NAME, $user), $resource->actionsFor($user)),
             'open' => ['form' => $resource::FORM_MODE, ...($resource::VIEW_MODE === null ? [] : ['view' => $resource::VIEW_MODE])],
             'pages' => $this->resourcePages($resource, $user),
-            ...$this->kabinet->schemaExtras($resource, $user),
+            ...self::extensions($this->kabinet->schemaExtras($resource, $user)),
         ]);
+    }
+
+    /** Plugins' keys apart from the panel's own: written only when there is any. */
+    private static function extensions(array $extras): array
+    {
+        return $extras === [] ? [] : ['extensions' => $extras];
     }
 
     /** The column that shows a model's key (`key_column`): the client then shows no key column of its own. */
@@ -433,14 +439,17 @@ final class Api
         $resource = $this->kabinet->get($resource, $user);
         self::expectSource($resource, Finds::class);
         self::expectSource($resource, Deletes::class);
-        $record = self::findScoped($resource, $user, $id);
         $force = $resource->softDeletes() && filter_var($request->query['force'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        self::expect($resource, $record, trashed: $force ? null : false);
-        self::authorize($resource, $user, $force ? 'forceDelete' : 'delete', $record);
 
         try {
             // A transaction, a savepoint inside another: Postgres aborts the whole transaction on a failed statement.
-            Backend::records()->transaction(fn () => $resource->delete($user, $record, $force));
+            // The record is checked locked, in it: as it is when deleted.
+            Backend::records()->transaction(function () use ($resource, $user, $id, $force) {
+                $record = self::findScoped($resource, $user, $id, lock: true);
+                self::expect($resource, $record, trashed: $force ? null : false);
+                self::authorize($resource, $user, $force ? 'forceDelete' : 'delete', $record);
+                $resource->delete($user, $record, $force);
+            });
         } catch (Throwable $failure) {
             Trash::inUse($failure) || throw $failure;
             throw new HttpError(409, Trash::MESSAGES['in_use']);
@@ -455,10 +464,14 @@ final class Api
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
         $resource->softDeletes() || throw new HttpError(404);
-        $record = self::findScoped($resource, $user, $id);
-        self::expect($resource, $record, trashed: true);
-        self::authorize($resource, $user, 'restore', $record);
-        Backend::records()->transaction(fn () => $resource->restore($user, $record));
+        $record = Backend::records()->transaction(function () use ($resource, $user, $id) {
+            $record = self::findScoped($resource, $user, $id, lock: true);
+            self::expect($resource, $record, trashed: true);
+            self::authorize($resource, $user, 'restore', $record);
+            $resource->restore($user, $record);
+
+            return $record;
+        });
 
         return Response::json(self::read($resource, $user, $record));
     }
@@ -628,6 +641,7 @@ final class Api
         $related = $this->kabinet->get($link['resource'], $user);
         $record = self::findScoped($parent, $user, $id, $lock);
         self::expect($parent, $record, trashed: false);
+        Kabinet::expectListed($link, $user, $record);
         self::authorize($parent, $user, 'update', $record);
 
         return [$record, $related, $link['pivot']];
@@ -804,7 +818,7 @@ final class Api
 
         $name = $field->storedName(self::fileName($file->name));
 
-        return Response::json(['upload' => Backend::files()->upload($file, $name, $user, $record, $field->key), 'name' => $name], 201);
+        return Response::json(['upload' => Backend::files()->upload($file, $name, $user, $record, $field->uploadKey()), 'name' => $name], 201);
     }
 
     private static function attached(Request $request, ?Field $editor, object $record): Response
