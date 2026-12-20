@@ -29,6 +29,9 @@ abstract class Filter
 
     private bool $required = false;
 
+    /** @var (Closure(string|array): ?string)|null the words for a value on the table's chip (`display`) */
+    private ?Closure $display = null;
+
     final public function __construct(public readonly string $key) {}
 
     /** Labelled from its key until `label()` says otherwise (`Label::from`). */
@@ -106,6 +109,27 @@ abstract class Filter
     public function byColumn(array $depends): array
     {
         return Dependencies::byColumn($depends, $this->dependsOn);
+    }
+
+    /**
+     * Words the active value on the table's chip, such as a saved query's name for its key: `fn (string $id) =>
+     * SavedQuery::find($id)?->name`. It gets the value as sent; null leaves the chip to the client.
+     *
+     * @param  Closure(string|array): ?string  $display
+     */
+    public function display(Closure $display): static
+    {
+        $this->display = $display;
+
+        return $this;
+    }
+
+    /** The chip's words for a sent value (`display`); null without them or for a blank value. */
+    public function chip(mixed $value): ?string
+    {
+        $blank = $value === null || $value === '' || $value === [];
+
+        return $this->display === null || $blank || ! (is_string($value) || is_array($value)) ? null : ($this->display)($value);
     }
 
     /**

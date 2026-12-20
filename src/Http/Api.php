@@ -251,6 +251,7 @@ final class Api
             ],
             // An object even when empty: the protocol's `summaries` is a map.
             'summaries' => (object) $page->summaries,
+            ...(($chips = $table->chips($list->filter)) === [] ? [] : ['chips' => $chips]),
         ]);
     }
 

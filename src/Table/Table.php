@@ -734,6 +734,24 @@ final class Table
         return null;
     }
 
+    /**
+     * The chips' words for the sent filter values, by filter key, from filters with `display`.
+     *
+     * @return array<string, string>
+     */
+    public function chips(array $filters): array
+    {
+        $chips = [];
+        foreach ($this->filters as $filter) {
+            $chip = $filter->chip($filters[$filter->key] ?? null);
+            if ($chip !== null) {
+                $chips[$filter->key] = $chip;
+            }
+        }
+
+        return $chips;
+    }
+
     /** The filter called `key` in the full definition, whoever sees it. */
     public function filter(string $key): ?Filter
     {
