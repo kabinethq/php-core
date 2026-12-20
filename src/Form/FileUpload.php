@@ -25,6 +25,8 @@ class FileUpload extends Field
 
     private bool $hashedName = false;
 
+    private bool $storesUrl = false;
+
     /** The largest file a field takes unless it says otherwise (`maxSize`): 10 MB. */
     public const MAX_SIZE = 10 * 1024 * 1024;
 
@@ -86,6 +88,18 @@ class FileUpload extends Field
         return $this;
     }
 
+    /**
+     * The column keeps the file's URL on its disk (`Files::url`), not its path, as older tables do
+     * (`https://cdn.example.com/files/authors/x.png`). A stored URL or site path under the disk's URL is read back as
+     * that path; any other is shown by name only, with no preview, and is never deleted.
+     */
+    public function storeUrl(): static
+    {
+        $this->storesUrl = true;
+
+        return $this;
+    }
+
     /** The name to keep a file sent as `name` under. */
     public function storedName(string $name): string
     {
@@ -118,11 +132,25 @@ class FileUpload extends Field
     {
         if (str_contains($this->key, '.')) {
             [$relation, $column] = explode('.', $this->key, 2);
-
-            return JsonKey::read(Backend::records()->stored(Backend::relations()->one($record, $relation)), $column);
+            $stored = JsonKey::read(Backend::records()->stored(Backend::relations()->one($record, $relation)), $column);
+        } else {
+            $stored = JsonKey::read(Backend::records()->stored($record), $this->key);
         }
 
-        return JsonKey::read(Backend::records()->stored($record), $this->key);
+        return $this->storesUrl && $stored !== null ? $this->pathIn($stored, $this->files($record)) : $stored;
+    }
+
+    /** The disk's path of a stored URL (`storeUrl`): one under the disk's URL, whole or from the site's root. */
+    private function pathIn(string $url, Files $files): ?string
+    {
+        $base = $files->url('');
+        foreach ([$base, parse_url($base, PHP_URL_PATH)] as $prefix) {
+            if (is_string($prefix) && $prefix !== '' && $prefix !== '/' && str_starts_with($url, $prefix)) {
+                return rawurldecode(substr($url, strlen($prefix)));
+            }
+        }
+
+        return null;
     }
 
     /** The largest file it takes, in bytes; 10 MB by default. */
@@ -193,7 +221,7 @@ class FileUpload extends Field
             Backend::records()->afterCommit(fn () => $files->delete([$old]));
         }
 
-        return $path;
+        return $path !== null && $this->storesUrl ? $files->url($path) : $path;
     }
 
     /** The client sees the file's name, not where it's kept. */

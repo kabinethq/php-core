@@ -515,6 +515,24 @@ abstract class Resource
         ));
     }
 
+    /**
+     * The labels of record actions `names` that word themselves by the record (`Action::label`), by name.
+     *
+     * @param  list<string>  $names
+     * @return array<string, string>
+     */
+    public function actionLabelsOn(object $record, array $names): array
+    {
+        $labels = [];
+        foreach ($this->allActions() as $action) {
+            if (in_array($action->name, $names, true) && ($label = $action->labelFor($record)) !== null) {
+                $labels[$action->name] = $label;
+            }
+        }
+
+        return $labels;
+    }
+
     /** A record to create for `user`, with what the server sets itself (`presets`). */
     public function newRecord(object $user): object
     {

@@ -926,10 +926,12 @@ final class Api
         if (! $resource->trashed($record)) {
             $source = $resource->source();
             $actions = $resource->actionsOn($user, $record);
+            $labels = $actions === null ? [] : $resource->actionLabelsOn($record, $actions);
             $data['can'] = [
                 'update' => $source instanceof Writes && $may('update'),
                 'delete' => $source instanceof Deletes && $may('delete'),
                 ...($actions === null ? [] : ['actions' => $actions]),
+                ...($labels === [] ? [] : ['labels' => $labels]),
             ];
 
             return $data;

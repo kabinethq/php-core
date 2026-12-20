@@ -65,6 +65,9 @@ final class Action
     /** @var (Closure(object): list<Field>)|null */
     private ?Closure $recordFields = null;
 
+    /** @var (Closure(object): string)|null */
+    private ?Closure $labelOf = null;
+
     /** @var list<Closure(array, ?object): array> the form's checks over several fields (`rule`) */
     private array $rules = [];
 
@@ -198,11 +201,29 @@ final class Action
             && Backend::access()->allows($user, $this->ability, $record) && $this->isVisibleFor($record);
     }
 
-    public function label(string $label): self
+    /**
+     * Its label, or for a record action a closure that words it by the record, such as
+     * `fn (Letter $letter) => $letter->paused ? 'Resume' : 'Send'`: rows and the view page carry it (`can.labels`).
+     * The schema's label is then the action's own, from its name, for where no record is at hand.
+     *
+     * @param  string|Closure(object): string  $label
+     */
+    public function label(string|Closure $label): self
     {
-        $this->label = $label;
+        if (is_string($label)) {
+            $this->label = $label;
+        } else {
+            $this->target === self::RECORD || throw new LogicException("Action `{$this->name}`: only a record action has a record to word its label by.");
+            $this->labelOf = $label;
+        }
 
         return $this;
+    }
+
+    /** Its label for `record`, if it words it by the record (`label`). */
+    public function labelFor(object $record): ?string
+    {
+        return $this->labelOf === null ? null : ($this->labelOf)($record);
     }
 
     public function getLabel(): string
