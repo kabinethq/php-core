@@ -537,11 +537,14 @@ final class Api
         $query = self::query($input);
         // A bad filter or sort is a 422 here, before anything runs.
         $records = $resource->listed($user, $this->kabinet->within($resource, ListQuery::parse($query), $user));
+        // A form action's edit form names its record; checked here too, so a refusal isn't a failed run.
+        $id = $action->fillsForm() && is_scalar($input['record'] ?? null) && $input['record'] !== '' ? (string) $input['record'] : null;
+        $record = Action::formRecord($resource, $user, $id);
 
         if ($action->isQueued()) {
-            return self::queued(Backend::queue()->standalone($resource, $action, $user, $query, $values));
+            return self::queued(Backend::queue()->standalone($resource, $action, $user, $query, $values, $id));
         }
-        $effect = $action->run($user, $records, $values);
+        $effect = $action->run($user, $records, $values, $record);
 
         // An object even without an effect: the protocol's answer is `{ effect? }`.
         return Response::json($effect === null ? new stdClass : ['effect' => $effect]);

@@ -17,6 +17,6 @@ interface Queue
     /** A bulk action over every record list query `query` matches when the worker gets to it. */
     public function matching(Resource $resource, Action $action, object $user, string $query, array $values): string;
 
-    /** `values` may hold uploads (`UploadedFile`): the worker gets them as paths on the panel's disk. */
-    public function standalone(Resource $resource, Action $action, object $user, string $query, array $values): string;
+    /** `record`: the id of the record a form action (`Action::form`) runs for, which the worker finds again (`Action::formRecord`). */
+    public function standalone(Resource $resource, Action $action, object $user, string $query, array $values, ?string $record = null): string;
 }

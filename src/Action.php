@@ -132,6 +132,8 @@ final class Action
      * `handler` and puts the values it returns back into the form, saving nothing, such as
      * `Action::form('summarize', fn ($user, array $values) => ['summary' => Llm::summary($values['body'])])`.
      * `$values` are as the form sent them, not validated: the save validates what the user keeps.
+     * `$record`: the record an edit form edits (found in the user's scope, live, and allowed `update`), null in a new one's,
+     * such as `fn ($user, array $values, ?Post $post) => …`; it holds what the form doesn't send (read-only fields, files).
      * Queued (`queued`), the handler runs in the worker and the form takes its values when the run is done.
      * Who may run it: whoever may list the records, until `ability` or `authorize` asks for more.
      */
@@ -146,6 +148,23 @@ final class Action
     public function fillsForm(): bool
     {
         return $this->fills;
+    }
+
+    /**
+     * The record a form action runs for (`form`): `id` found in the user's scope, live and allowed `update`,
+     * as a save of the form checks it; null for a new record's form.
+     */
+    public static function formRecord(Resource $resource, object $user, ?string $id): ?object
+    {
+        if ($id === null) {
+            return null;
+        }
+        $record = $resource->find($user, $id) ?? throw new HttpError(404);
+        $resource->hasModel() && Trash::refusal($record, false) !== null && throw new HttpError(404);
+        $denial = $resource->denial($user, 'update', $record);
+        $denial === null || throw new HttpError(403, $denial);
+
+        return $record;
     }
 
     public function isOnPage(): bool
@@ -605,10 +624,10 @@ final class Action
      * Runs a standalone action's handler on the user's records, in its own transaction. What it
      * changes is the handler's own business: no `RecordChanged`.
      */
-    public function run(object $user, object $records, array $values): ?Effect
+    public function run(object $user, object $records, array $values, ?object $record = null): ?Effect
     {
         if ($this->fills) {
-            return Effect::fill(($this->handler)($user, $values));
+            return Effect::fill(($this->handler)($user, $values, $record));
         }
 
         return self::effect($user, Backend::records()->transaction(fn () => ($this->handler)($user, $records, $values)));
@@ -635,12 +654,12 @@ final class Action
     }
 
     /** Runs a queued standalone action's handler, in the worker's transaction (`RunStandalone`). */
-    public function work(object $user, object $records, array $values, Run $run): BulkResult
+    public function work(object $user, object $records, array $values, Run $run, ?object $record = null): BulkResult
     {
         if ($this->fills) {
             $result = new BulkResult(1);
             $result->succeed();
-            $result->values = ($this->handler)($user, $values);
+            $result->values = ($this->handler)($user, $values, $record);
 
             return $result;
         }
