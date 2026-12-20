@@ -62,6 +62,9 @@ final class Action
     /** @var list<Field> */
     private array $form = [];
 
+    /** @var (Closure(object): list<Field>)|null */
+    private ?Closure $recordFields = null;
+
     /** @var list<Closure(array, ?object): array> the form's checks over several fields (`rule`) */
     private array $rules = [];
 
@@ -375,6 +378,28 @@ final class Action
         return $this;
     }
 
+    /**
+     * Fields that depend on the record it runs on, such as the letters of an order's own template:
+     * `->forRecord(fn (Order $order) => [Select::make('letter')->options(fn () => $order->template->letters->pluck('name', 'id')->all())])`.
+     * They go after the action's own, or in place of the one with the same key, as `Form::forRecord`'s do. The client
+     * reads them for the record before it opens the form (`for_record`).
+     *
+     * @param  Closure(object): list<Field>  $fields  takes the record
+     */
+    public function forRecord(Closure $fields): self
+    {
+        $this->target === self::RECORD || throw new LogicException("Action `{$this->name}`: only a record action has a record to take fields from.");
+        $this->recordFields = $fields;
+
+        return $this;
+    }
+
+    /** The form of `record` as `user` gets it, for `for_record`. */
+    public function formSchema(string $resource, object $user, object $record): array
+    {
+        return $this->form($user, $record)->schema($resource);
+    }
+
     /** A check over several of the form's fields, as a record form's (`Form::rule`); the record is the one it runs on, or null. */
     public function rule(Closure $rule): self
     {
@@ -402,6 +427,9 @@ final class Action
         if ($this->queued) {
             $schema['queued'] = true;
         }
+        if ($this->recordFields !== null) {
+            $schema['for_record'] = true;
+        }
         $form = $this->form($user)->schema($resource);
         if ($form) {
             $schema['form'] = $form;
@@ -425,7 +453,7 @@ final class Action
     /** The form's values the user may write, validated: see `Form::accept`. `record`: the one a record action runs on. */
     public function accept(array $values, object $user, ?object $record = null): array
     {
-        return $this->form($user)->accept($values, $user, $record);
+        return $this->form($user, $record)->accept($values, $user, $record);
     }
 
     /**
@@ -552,9 +580,14 @@ final class Action
         return $this;
     }
 
-    /** The form as `user` gets it: the same `visible` / `readonly` rules as a record's form. */
-    private function form(object $user): Form
+    /** The form as `user` gets it, with `record`'s own fields (`forRecord`): the same `visible` / `readonly` rules as a record's form. */
+    private function form(object $user, ?object $record = null): Form
     {
-        return array_reduce($this->rules, fn (Form $form, Closure $rule) => $form->rule($rule), Form::make($this->form))->for($user);
+        $form = Form::make($this->form);
+        if ($record !== null && $this->recordFields !== null) {
+            $form = $form->forRecord($this->recordFields)->of($record);
+        }
+
+        return array_reduce($this->rules, fn (Form $form, Closure $rule) => $form->rule($rule), $form)->for($user);
     }
 }

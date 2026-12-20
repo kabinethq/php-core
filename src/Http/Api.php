@@ -365,10 +365,7 @@ final class Api
         $effect = Backend::records()->transaction(function () use ($resource, $user, $id, $action, $input) {
             $record = self::findScoped($resource, $user, $id, lock: true);
             self::expect($resource, $record, trashed: false);
-            // The policy's ability, as on a selection (`Action::apply`): a read-only resource's actions still run.
-            $denial = Backend::access()->denial($user, $action->getAbility(), $record);
-            $denial === null || throw new HttpError(403, $denial);
-            $action->isVisibleFor($record) || throw new HttpError(403, Action::UNAVAILABLE);
+            self::expectRunnable($action, $user, $record);
             self::expectVersion($resource, $record, $input);
             $values = $action->accept(self::values($input), $user, $record);
             try {
@@ -389,6 +386,28 @@ final class Api
         }
 
         return Response::json($data);
+    }
+
+    /** `GET …/records/{id}/actions/{action}`: a `for_record` action's form for the record, checked as a run is. */
+    public function recordActionForm(Request $request, string $resource, string $id, string $action): Response
+    {
+        $user = $request->user;
+        $resource = $this->kabinet->get($resource, $user);
+        $action = $resource->action($action, [Action::RECORD], $user);
+        $record = self::findScoped($resource, $user, $id);
+        self::expect($resource, $record, trashed: false);
+        self::expectRunnable($action, $user, $record);
+        $form = $action->formSchema($resource::NAME, $user, $record);
+
+        return Response::json($form === [] ? new \stdClass : ['form' => $form]);
+    }
+
+    /** The policy's ability, as on a selection (`Action::apply`): a read-only resource's actions still run. */
+    private static function expectRunnable(Action $action, object $user, object $record): void
+    {
+        $denial = Backend::access()->denial($user, $action->getAbility(), $record);
+        $denial === null || throw new HttpError(403, $denial);
+        $action->isVisibleFor($record) || throw new HttpError(403, Action::UNAVAILABLE);
     }
 
     /**
