@@ -284,6 +284,18 @@ final class Api
         return Response::json(self::read($resource, $request->user, $record));
     }
 
+    /** `GET …/resources/{resource}/{route}`: what a plugin serves under a resource (`Kabinet::resourceRoute`). */
+    public function resourceRoute(Request $request, string $resource, string $route): Response
+    {
+        return $this->kabinet->serveResourceRoute('GET', $route, $request, $resource);
+    }
+
+    /** `POST …/resources/{resource}/{route}`, as `resourceRoute`. */
+    public function postResourceRoute(Request $request, string $resource, string $route): Response
+    {
+        return $this->kabinet->serveResourceRoute('POST', $route, $request, $resource);
+    }
+
     /** `GET …/records/{id}/{route}`: what a plugin serves under a record (`Kabinet::recordRoute`). */
     public function recordRoute(Request $request, string $resource, string $id, string $route): Response
     {

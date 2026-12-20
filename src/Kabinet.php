@@ -32,6 +32,9 @@ final class Kabinet
     /** @var array<string, Closure(Request, string, string): Response> what plugins serve under a record (`recordRoute`), by name */
     private array $recordRoutes = [];
 
+    /** @var array<string, Closure(Request, string): Response> what plugins serve under a resource (`resourceRoute`), by method and name */
+    private array $resourceRoutes = [];
+
     /** @var list<Closure(\Kabinet\Resource, object): array> keys plugins add to resource schemas */
     private array $schemaExtras = [];
 
@@ -99,6 +102,29 @@ final class Kabinet
         $this->recordRoutes[$name] = $handler;
 
         return $this;
+    }
+
+    /**
+     * A plugin's own API under a resource: `GET` or `POST /kabinet/resources/{resource}/{name}`, with the panel's
+     * middleware, such as a filter component's search or its saved queries. The handler gets the core's request
+     * and the resource's name; it checks access itself, as `recordRoute`'s does. The panel's own routes win.
+     *
+     * @param  Closure(Request, string): Response  $handler
+     */
+    public function resourceRoute(string $name, Closure $handler, string $method = 'GET'): self
+    {
+        in_array($method, ['GET', 'POST'], true) || throw new \InvalidArgumentException("Resource route `{$name}`: GET or POST, not {$method}.");
+        $this->resourceRoutes["{$method} {$name}"] = $handler;
+
+        return $this;
+    }
+
+    /** What a plugin serves under a resource as `name` for `method` (`resourceRoute`); none is 404. */
+    public function serveResourceRoute(string $method, string $name, Request $request, string $resource): Response
+    {
+        $handler = $this->resourceRoutes["{$method} {$name}"] ?? throw new HttpError(404);
+
+        return $handler($request, $resource);
     }
 
     /** What a plugin serves under a record as `name` (`recordRoute`); none is 404. */

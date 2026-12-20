@@ -6,16 +6,16 @@ use BackedEnum;
 use Closure;
 use InvalidArgumentException;
 use Kabinet\Backend;
+use Kabinet\CustomComponent;
 use Kabinet\Dependencies;
 use LogicException;
 use Kabinet\Label;
-use Kabinet\Protocol;
 use Kabinet\Visibility;
 
 /** A table filter: a key in `filter[...]` and the condition for the client's value. */
 abstract class Filter
 {
-    use Visibility;
+    use CustomComponent, Visibility;
 
     private ?string $label = null;
 
@@ -147,7 +147,7 @@ abstract class Filter
     {
         $props = array_filter(['label' => $this->label, 'depends_on' => $this->dependencies(), 'default' => $this->defaultValue(), 'required' => $this->required]);
 
-        return ['key' => $this->key, 'component' => Protocol::name($this), ...($props ? ['props' => $props] : [])];
+        return $this->componentSchema($props);
     }
 
     /**
