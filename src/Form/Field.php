@@ -62,6 +62,8 @@ abstract class Field
     /** @var array{string, Closure(): string}|null */
     private ?array $hint = null;
 
+    private bool $virtual = false;
+
     final public function __construct(public readonly string $key) {}
 
     /** Labelled from its key until `label()` says otherwise (`Label::from`). */
@@ -98,6 +100,28 @@ abstract class Field
     public function hintOf(): ?array
     {
         return $this->hint === null ? null : ['title' => $this->hint[0], 'html' => ($this->hint[1])()];
+    }
+
+    /** Shows on the form's tab `label` (`props.tab`); `Tab::make` puts several fields on one. */
+    public function tab(string $label): static
+    {
+        return $this->prop('tab', $label);
+    }
+
+    /**
+     * Never saved: a field that only steers others (`dependsOn`, `visibleWhen`), such as a type that narrows the
+     * select after it. Its value comes from `value()`; its own rules still check what is sent.
+     */
+    public function virtual(): static
+    {
+        $this->virtual = true;
+
+        return $this;
+    }
+
+    public function isVirtual(): bool
+    {
+        return $this->virtual;
     }
 
     /** Takes the form's whole width (`props.full_width`), not the column the other fields share: a rich text editor. */

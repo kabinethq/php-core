@@ -7,6 +7,7 @@ use Kabinet\Form\FileUpload;
 use Kabinet\Form\Form;
 use Kabinet\Form\NumberInput;
 use Kabinet\Form\Repeater;
+use Kabinet\Form\RichEditor;
 use Kabinet\Form\Select;
 use Kabinet\Form\TextInput;
 use Kabinet\Form\Toggle;
@@ -340,6 +341,23 @@ final class ValidationTest extends TestCase
         $form = Form::make([Repeater::make('items')->fields([NumberInput::make('qty')])->minItems(2)]);
 
         $this->assertErrors(['items' => ['The Items field must have at least 2 items.']], $form, ['items' => [['qty' => 1]]]);
+    }
+
+    public function test_a_repeater_cleans_a_rich_editor_row_field(): void
+    {
+        $form = Form::make([Repeater::make('faq')->fields([TextInput::make('q'), RichEditor::make('a')])]);
+
+        $stored = $form->toUpdate(['faq' => [['q' => 'Why?', 'a' => '<p>So<script>alert(1)</script></p>']]], [], $this->user);
+
+        $this->assertSame([['q' => 'Why?', 'a' => '<p>So</p>']], $stored['faq']);
+    }
+
+    public function test_a_virtual_field_is_checked_but_never_written(): void
+    {
+        $form = Form::make([Select::make('type')->options(['a' => 'A'])->virtual(), TextInput::make('name')]);
+
+        $this->assertSame(['name' => 'x'], $form->toUpdate(['type' => 'a', 'name' => 'x'], [], $this->user));
+        $this->assertErrors(['type' => ['The selected Type is invalid.']], $form, ['type' => 'b']);
     }
 
     public function test_a_file_field_saves_an_upload_the_user_made(): void

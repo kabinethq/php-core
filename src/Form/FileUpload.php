@@ -102,6 +102,18 @@ class FileUpload extends Field
         return $this;
     }
 
+    /**
+     * Also takes a file already on its disk, picked in the panel's file picker (a plugin's media library): saved as
+     * `{ url }`, the picked file's URL under the disk's, of a type `accept` names. Such a file is shared, so the field
+     * keeps its files (`keepFiles`).
+     */
+    public function fromMedia(): static
+    {
+        $this->keepsFiles = true;
+
+        return $this->prop('from_media', true);
+    }
+
     public function keepsFiles(): bool
     {
         return $this->keepsFiles;
@@ -212,7 +224,7 @@ class FileUpload extends Field
         return ['Content-Type' => $type, 'Content-Disposition' => Response::disposition('attachment', basename($path))];
     }
 
-    /** A saved value is `null` or an upload this user made for this field of `record`, not yet taken. */
+    /** A saved value is `null`, an upload this user made for this field of `record` not yet taken, or (`fromMedia`) a picked file. */
     public function rules(?object $record, bool $required, object $user): array
     {
         return [...parent::rules($record, $required, $user), $this->isUpload($record, $user)];
@@ -221,6 +233,9 @@ class FileUpload extends Field
     private function isUpload(?object $record, object $user): Rule
     {
         return Rule::of(function (mixed $value) use ($record, $user) {
+            if ($record !== null && is_array($value) && array_keys($value) === ['url'] && is_string($value['url']) && isset($this->props['from_media'])) {
+                return $this->picked($value['url'], $record) === null ? self::INVALID : null;
+            }
             $id = is_array($value) && array_keys($value) === ['upload'] && is_string($value['upload']) ? $value['upload'] : null;
 
             return $record === null || $id === null || ! Backend::files()->available($id, $user, $record, $this->key) ? self::INVALID : null;
@@ -234,13 +249,29 @@ class FileUpload extends Field
     public function store(?array $value, object $record): ?string
     {
         $files = $this->files($record);
-        $path = $value === null ? null : $files->take($value['upload'], $this->directory);
+        $path = match (true) {
+            $value === null => null,
+            isset($value['url']) => $this->picked($value['url'], $record),
+            default => $files->take($value['upload'], $this->directory),
+        };
         $old = $this->pathOf($record);
         if ($old !== null && $old !== $path && ! $this->keepsFiles) {
             Backend::records()->afterCommit(fn () => $files->delete([$old]));
         }
 
         return $path !== null && $this->storesUrl ? $files->url($path) : $path;
+    }
+
+    /** The disk's path of a picked file's `url` (`fromMedia`): one under the disk's URL that is there, of a type it takes. */
+    private function picked(string $url, object $record): ?string
+    {
+        $files = $this->files($record);
+        $path = $this->pathIn($url, $files);
+        $extension = '.'.strtolower(pathinfo($path ?? '', PATHINFO_EXTENSION));
+        $ok = $path !== null && ! in_array('..', explode('/', $path), true)
+            && in_array($extension, array_map(strtolower(...), $this->props['accept'] ?? []), true) && $files->exists($path);
+
+        return $ok ? $path : null;
     }
 
     /** The client sees the file's name, not where it's kept. */

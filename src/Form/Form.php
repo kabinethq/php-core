@@ -715,12 +715,17 @@ final class Form
      * Valid `values` as the columns store them: a file field's upload becomes its path (`FileUpload::store`),
      * a repeater's rows keep their declared keys only (`Repeater::store`), a checkbox list's ticks go in
      * the options' order (`CheckboxList::store`), a moment goes in the app's time zone
-     * (`DateTimePicker::store`), and a null or blank password isn't written at all.
+     * (`DateTimePicker::store`), and a null or blank password or a `virtual` field isn't written at all.
      */
     private function stored(array $values, ?object $record): array
     {
         foreach ($this->fields as $field) {
             if (! array_key_exists($field->key, $values)) {
+                continue;
+            }
+            if ($field->isVirtual()) {
+                unset($values[$field->key]);
+
                 continue;
             }
             if ($field instanceof FileUpload) {

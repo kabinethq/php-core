@@ -7,6 +7,7 @@ use Kabinet\Form\Field;
 use Kabinet\Form\RelationshipSelect;
 use Kabinet\Form\RichEditor;
 use Kabinet\Form\Select;
+use Kabinet\Form\Tab;
 use Kabinet\Form\TextInput;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +24,20 @@ final class FieldSchemaTest extends TestCase
     {
         $this->assertTrue(RichEditor::make('body')->fullWidth()->schema('posts')['props']['full_width']);
         $this->assertArrayNotHasKey('full_width', RichEditor::make('body')->schema('posts')['props']);
+    }
+
+    public function test_a_tab_names_the_tab_of_each_of_its_fields(): void
+    {
+        $fields = Tab::make('Main', [TextInput::make('title'), RichEditor::make('body')]);
+
+        $this->assertSame(['Main', 'Main'], array_map(fn (Field $field) => $field->schema('posts')['props']['tab'], $fields));
+        $this->assertArrayNotHasKey('tab', TextInput::make('title')->schema('posts')['props']);
+    }
+
+    public function test_show_count_is_a_flag_of_text_fields(): void
+    {
+        $this->assertTrue(TextInput::make('title')->showCount()->schema('posts')['props']['show_count']);
+        $this->assertTrue(RichEditor::make('body')->showCount()->schema('posts')['props']['show_count']);
     }
 
     public function test_helper_text_is_a_prop_only_when_set(): void

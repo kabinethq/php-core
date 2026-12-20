@@ -15,6 +15,12 @@ class TextInput extends Field
         return $this->prop('rows', max(2, $rows));
     }
 
+    /** Shows how many characters the value has (`props.show_count`), of how many with `maxLength`. */
+    public function showCount(): static
+    {
+        return $this->prop('show_count', true);
+    }
+
     public function minLength(int $min): static
     {
         array_push($this->rules, Rule::string(), Rule::minLength($min));

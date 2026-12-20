@@ -65,7 +65,9 @@ class Repeater extends Field
         foreach ($this->fields as $field) {
             $field instanceof TextInput || $field instanceof NumberInput || $field instanceof DatePicker
                 || $field instanceof DateTimePicker || $field instanceof Select || $field instanceof Toggle
-                || $fail("row field `{$field->key}` must be a TextInput, MarkdownEditor, NumberInput, DatePicker, DateTimePicker, Select or Toggle");
+                || $fail("row field `{$field->key}` must be a TextInput, MarkdownEditor, RichEditor, NumberInput, DatePicker, DateTimePicker, Select or Toggle");
+            // A picture goes to the field's own upload endpoint, which a row's field doesn't have.
+            $field instanceof RichEditor && $field->attachmentField() !== null && $fail("row field `{$field->key}` can't take `attachments`");
             $field->isPlain() || $fail("row field `{$field->key}` can't be visible, readonly, unique, synced, have a default, depends_on or visible_when");
             $field->validate($where);
         }
@@ -151,12 +153,13 @@ class Repeater extends Field
         return true;
     }
 
-    /** Every declared key of `row`, in order; a missing one is null. */
+    /** Every declared key of `row`, in order; a missing one is null. A rich editor's markup is cleaned, stored and read. */
     private function row(array $row): array
     {
         $values = [];
         foreach ($this->fields as $field) {
-            $values[$field->key] = $row[$field->key] ?? null;
+            $value = $row[$field->key] ?? null;
+            $values[$field->key] = $field instanceof RichEditor ? $field->written($value) : $value;
         }
 
         return $values;
