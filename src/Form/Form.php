@@ -315,8 +315,9 @@ final class Form
     }
 
     /**
-     * `record`'s files: each one's disk and path there. Not its to-one related record's (`info.cover`): that record
-     * may outlive it, and its column would then name a file that's gone.
+     * `record`'s files to delete with it: each one's disk and path there. Not its to-one related record's
+     * (`info.cover`): that record may outlive it, and its column would then name a file that's gone. Nor a field's
+     * that `keepFiles`.
      *
      * @return list<array{Files, string}>
      */
@@ -324,7 +325,7 @@ final class Form
     {
         $files = [];
         foreach ($this->fields as $field) {
-            $path = $field instanceof FileUpload && ! str_contains($field->key, '.') ? $field->pathOf($record) : null;
+            $path = $field instanceof FileUpload && ! str_contains($field->key, '.') && ! $field->keepsFiles() ? $field->pathOf($record) : null;
             if ($path !== null) {
                 $files[] = [$field->files($record), $path];
             }

@@ -27,6 +27,9 @@ class FileUpload extends Field
 
     private bool $storesUrl = false;
 
+    /** Whether its files stay on the disk when replaced or their record is deleted for good (`keepFiles`). */
+    private bool $keepsFiles = false;
+
     /** The largest file a field takes unless it says otherwise (`maxSize`): 10 MB. */
     public const MAX_SIZE = 10 * 1024 * 1024;
 
@@ -86,6 +89,22 @@ class FileUpload extends Field
         $this->hashedName = true;
 
         return $this;
+    }
+
+    /**
+     * Its files stay on the disk when a new one replaces them or their record is deleted for good: for files other
+     * rows name too (a copied record keeps its path).
+     */
+    public function keepFiles(): static
+    {
+        $this->keepsFiles = true;
+
+        return $this;
+    }
+
+    public function keepsFiles(): bool
+    {
+        return $this->keepsFiles;
     }
 
     /**
@@ -210,14 +229,14 @@ class FileUpload extends Field
 
     /**
      * What the column stores for a valid value: the upload's path, which it takes, or null. The file
-     * it replaces is deleted once the save commits: a save rolled back still has it.
+     * it replaces is deleted once the save commits (a save rolled back still has it), unless it `keepFiles`.
      */
     public function store(?array $value, object $record): ?string
     {
         $files = $this->files($record);
         $path = $value === null ? null : $files->take($value['upload'], $this->directory);
         $old = $this->pathOf($record);
-        if ($old !== null && $old !== $path) {
+        if ($old !== null && $old !== $path && ! $this->keepsFiles) {
             Backend::records()->afterCommit(fn () => $files->delete([$old]));
         }
 
