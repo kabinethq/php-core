@@ -79,6 +79,10 @@ final class Infolist
             } else {
                 continue;
             }
+            // A computed value or a related title may hold markup too: an HTML entry cleans it whatever made it.
+            if ($entry instanceof HtmlEntry && ($entry->isComputed() || $morph || $relationship)) {
+                $values[$entry->key] = $entry->present($values[$entry->key]);
+            }
             $text = $entry->displayOf($values[$entry->key], $record);
             if ($text !== null) {
                 $display[$entry->key] = $text;

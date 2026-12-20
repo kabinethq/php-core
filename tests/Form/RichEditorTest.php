@@ -69,6 +69,14 @@ final class RichEditorTest extends TestCase
         $this->assertTrue($raw['props']['raw']);
     }
 
+    public function test_a_computed_html_entry_is_cleaned_too(): void
+    {
+        $infolist = Infolist::make([HtmlEntry::make('summary')->computed(fn () => '<p onclick="x()">ok<script>x</script></p>')])
+            ->for(new \stdClass, Form::make([]), Table::make());
+
+        $this->assertSame('<p>ok</p>', $infolist->read(new \stdClass, [], new \stdClass)['values']['summary']);
+    }
+
     public function test_allow_keeps_more_elements_and_attributes_on_every_kept_element(): void
     {
         $field = RichEditor::make('body')->allow(['DIV', 'span'], ['class', 'style']);

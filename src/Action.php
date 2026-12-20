@@ -53,8 +53,8 @@ final class Action
 
     private ?string $button = null;
 
-    /** The policy ability each record is checked against; a standalone action's, the model (`standalone`). */
-    private string $ability = 'update';
+    /** The policy ability each record is checked against; a standalone action's, the model (`standalone`). Null: the default (`getAbility`). */
+    private ?string $ability = null;
 
     /** The state a record must be in: live (`false`), in the trash (`true`), or either (null). */
     private ?bool $trashed = false;
@@ -198,7 +198,7 @@ final class Action
     public function runsOn(object $user, object $record): bool
     {
         return $this->target === self::RECORD && $this->allows($user) && ! Trash::holds($record)
-            && Backend::access()->allows($user, $this->ability, $record) && $this->isVisibleFor($record);
+            && Backend::access()->allows($user, $this->getAbility(), $record) && $this->isVisibleFor($record);
     }
 
     /**
@@ -232,9 +232,9 @@ final class Action
     }
 
     /**
-     * The policy ability each record is checked against: `update` by default, `view` for an action
-     * that only reads the record, such as one that downloads it. A standalone action checks it on the
-     * model, `viewAny` by default.
+     * The policy ability each record is checked against: `update` by default, `delete` for a `destructive()` one,
+     * `view` for an action that only reads the record, such as one that downloads it. A standalone action checks it
+     * on the model, `viewAny` by default.
      */
     public function ability(string $ability): self
     {
@@ -245,7 +245,8 @@ final class Action
 
     public function getAbility(): string
     {
-        return $this->ability;
+        // As Nova: an action that destroys checks what deleting does, unless it names its own ability.
+        return $this->ability ?? ($this->destructive ? 'delete' : 'update');
     }
 
     /** Asks the user this question before running. */
@@ -368,7 +369,7 @@ final class Action
         foreach ($ids as $id) {
             $record = $resource->find($user, $id);
             $reason = $record === null ? 'not_found' : Trash::refusal($record, $this->trashed)
-                ?? (Backend::access()->allows($user, $this->ability, $record) ? null : 'forbidden');
+                ?? (Backend::access()->allows($user, $this->getAbility(), $record) ? null : 'forbidden');
             $reason === null ? $found[] = [$id, $record] : $result->add($id, $reason);
         }
         if ($found === []) {
@@ -508,7 +509,7 @@ final class Action
         if ($state !== null) {
             return $state;
         }
-        if (! Backend::access()->allows($user, $this->ability, $record)) {
+        if (! Backend::access()->allows($user, $this->getAbility(), $record)) {
             return 'forbidden';
         }
         try {

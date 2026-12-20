@@ -280,7 +280,7 @@ final class Api
     public function show(Request $request, string $resource, string $id): Response
     {
         $resource = $this->kabinet->get($resource, $request->user);
-        $record = self::findScoped($resource, $request->user, $id);
+        $record = self::findViewable($resource, $request->user, $id);
 
         return Response::json(self::read($resource, $request->user, $record));
     }
@@ -314,7 +314,7 @@ final class Api
         $page = isset($request->query['page']) ? $resource->recordPagesByName()[(string) $request->query['page']] ?? throw new HttpError(404) : null;
         $infolist = $resource->infolistFor($user);
         $page === null && $infolist === null && throw new HttpError(404);
-        $record = self::findScoped($resource, $user, $id);
+        $record = self::findViewable($resource, $user, $id);
         $page === null || $page->allows($user, $record) || throw new HttpError(403);
         $read = $infolist === null ? ['values' => []] : $infolist->read($record, $resource->values($record), $user);
         $data = ['id' => $resource->key($record), ...$read];
@@ -850,7 +850,7 @@ final class Api
     {
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
-        $record = self::findScoped($resource, $user, $id);
+        $record = self::findViewable($resource, $user, $id);
         $form = $resource->formOf($record);
         $own = $form->file($field);
         $column = $resource->extendedTable()->for($user)->column($field);
@@ -883,6 +883,15 @@ final class Api
         $resource->source() instanceof Finds || throw new HttpError(404);
 
         return $resource->find($user, $id, $lock) ?? throw new HttpError(404);
+    }
+
+    /** A record to read: in the scope and allowed by `view`. One `view` refuses is "not found" as well. */
+    private static function findViewable(Resource $resource, object $user, string $id): object
+    {
+        $record = self::findScoped($resource, $user, $id);
+        $resource->allows($user, 'view', $record) || throw new HttpError(404);
+
+        return $record;
     }
 
     /**
@@ -982,7 +991,7 @@ final class Api
     private static function expectVersion(Resource $resource, object $record, array $input): void
     {
         $version = $input['version'] ?? null;
-        $version === null || $version === $resource->version($record) || throw new HttpError(409, Version::CONFLICT);
+        $version === null || $version === $resource->version($record) || throw new HttpError(409, Version::CONFLICT, HttpError::STALE);
     }
 
     /** The form's values in a command body: `{ "values": { … } }`, absent meaning none. Errors stay keyed by field. */

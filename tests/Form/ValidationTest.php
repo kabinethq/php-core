@@ -154,6 +154,19 @@ final class ValidationTest extends TestCase
         $this->assertSame('create', $form->schema('links')[0]['props']['editable']);
     }
 
+    public function test_a_sync_rule_on_an_update_never_reads_a_create_only_value(): void
+    {
+        $form = Form::make([
+            TextInput::make('kind')->createOnly(),
+            TextInput::make('code')->sync(['kind'], fn (array $values) => ['readonly' => $values['kind'] === 'fixed', 'value' => 'FIX']),
+        ]);
+        $current = ['kind' => 'free', 'code' => 'abc'];
+
+        $this->assertSame(['code' => 'mine'], $form->validateValues(['kind' => 'fixed', 'code' => 'mine'], $current, $this->user));
+        $this->assertFalse($form->statesFor(['kind' => 'fixed'], $current, $this->user)['code']['readonly'], 'the sync endpoint reads as a save does');
+        $this->assertTrue($form->statesFor(['kind' => 'fixed'], null, $this->user)['code']['readonly'], 'a create reads it');
+    }
+
     public function test_a_field_readonly_for_another_user_is_written(): void
     {
         $form = Form::make([NumberInput::make('price')->readonly(fn (object $user) => $user->id !== 7)]);

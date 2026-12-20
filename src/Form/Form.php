@@ -379,13 +379,21 @@ final class Form
      */
     public function states(array $input, object $record, object $user): array
     {
-        return $this->statesOf($this->fields, $input, $this->storedOf($record), $user);
+        return $this->statesOf($this->fields, $this->settable($input, ! Backend::records()->exists($record)), $this->storedOf($record), $user);
     }
 
     /** `states` for a custom source's record, by its values (`Finds::values`); null: a new record. */
     public function statesFor(array $input, ?array $current, object $user): array
     {
-        return $this->statesOf($this->fields, $input, $current === null ? $this->defaults : self::presentValues($current, $this->all), $user);
+        return $this->statesOf($this->fields, $this->settable($input, $current === null), $current === null ? $this->defaults : self::presentValues($current, $this->all), $user);
+    }
+
+    /** `input` less the create-only fields on an update: they are never saved there, so no rule may read them. */
+    private function settable(array $input, bool $creating): array
+    {
+        $createOnly = array_filter($this->all, fn (Field $field) => $field->isCreateOnly());
+
+        return $creating ? $input : array_diff_key($input, array_flip(array_map(fn (Field $field) => $field->key, $createOnly)));
     }
 
     /** What a sync rule reads as the record's: its values as the client gets them, the defaults for a new one. */
@@ -467,13 +475,11 @@ final class Form
      */
     private function checked(array $input, array $stored, array $present, bool $creating, ?object $record, object $user): array
     {
+        $input = $this->settable($input, $creating);
         $states = $this->statesOf($this->all, $input, $stored, $user);
         $held = array_filter($states, fn (array $state) => $state['readonly']);
         $required = array_keys(array_filter($states, fn (array $state) => $state['required']));
         $input = array_diff_key($input, $held);
-        if (! $creating) {
-            $input = array_diff_key($input, array_flip(array_map(fn (Field $field) => $field->key, array_filter($this->all, fn (Field $field) => $field->isCreateOnly()))));
-        }
 
         $changes = $this->writableIn($input);
         // Every field's, hidden ones too, as `statesOf` reads them: a parent the user can't see still decides
