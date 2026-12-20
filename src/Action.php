@@ -46,6 +46,9 @@ final class Action
     /** A page's action (`page`): no records, the handler takes the user and the values. */
     private bool $onPage = false;
 
+    /** A record form's action (`form`): takes the unsaved form's values, returns values for it. */
+    private bool $fills = false;
+
     private bool $destructive = false;
 
     private ?string $icon = null;
@@ -122,6 +125,27 @@ final class Action
         $action->onPage = true;
 
         return $action;
+    }
+
+    /**
+     * A button in a resource's record form, new or edited, that hands the form's unsaved values to
+     * `handler` and puts the values it returns back into the form, saving nothing, such as
+     * `Action::form('summarize', fn ($user, array $values) => ['summary' => Llm::summary($values['body'])])`.
+     * `$values` are as the form sent them, not validated: the save validates what the user keeps.
+     * Queued (`queued`), the handler runs in the worker and the form takes its values when the run is done.
+     * Who may run it: whoever may list the records, until `ability` or `authorize` asks for more.
+     */
+    public static function form(string $name, Closure $handler): self
+    {
+        $action = self::standalone($name, $handler);
+        $action->fills = true;
+
+        return $action;
+    }
+
+    public function fillsForm(): bool
+    {
+        return $this->fills;
     }
 
     public function isOnPage(): bool
@@ -433,7 +457,7 @@ final class Action
     /** The form of `record` as `user` gets it, for `for_record`. */
     public function formSchema(string $resource, object $user, object $record): array
     {
-        return $this->form($user, $record)->schema($resource);
+        return $this->formFor($user, $record)->schema($resource);
     }
 
     /** A check over several of the form's fields, as a record form's (`Form::rule`); the record is the one it runs on, or null. */
@@ -466,7 +490,10 @@ final class Action
         if ($this->recordFields !== null) {
             $schema['for_record'] = true;
         }
-        $form = $this->form($user)->schema($resource);
+        if ($this->fills) {
+            $schema['fills'] = true;
+        }
+        $form = $this->formFor($user)->schema($resource);
         if ($form) {
             $schema['form'] = $form;
         }
@@ -496,7 +523,7 @@ final class Action
     /** The form's values the user may write, validated: see `Form::accept`. `record`: the one a record action runs on. */
     public function accept(array $values, object $user, ?object $record = null): array
     {
-        return $this->form($user, $record)->accept($values, $user, $record);
+        return $this->formFor($user, $record)->accept($values, $user, $record);
     }
 
     /**
@@ -580,6 +607,10 @@ final class Action
      */
     public function run(object $user, object $records, array $values): ?Effect
     {
+        if ($this->fills) {
+            return Effect::fill(($this->handler)($user, $values));
+        }
+
         return self::effect($user, Backend::records()->transaction(fn () => ($this->handler)($user, $records, $values)));
     }
 
@@ -606,6 +637,14 @@ final class Action
     /** Runs a queued standalone action's handler, in the worker's transaction (`RunStandalone`). */
     public function work(object $user, object $records, array $values, Run $run): BulkResult
     {
+        if ($this->fills) {
+            $result = new BulkResult(1);
+            $result->succeed();
+            $result->values = ($this->handler)($user, $values);
+
+            return $result;
+        }
+
         return ($this->handler)($user, $records, $values, $run);
     }
 
@@ -635,7 +674,7 @@ final class Action
     }
 
     /** The form as `user` gets it, with `record`'s own fields (`forRecord`): the same `visible` / `readonly` rules as a record's form. */
-    private function form(object $user, ?object $record = null): Form
+    private function formFor(object $user, ?object $record = null): Form
     {
         $form = Form::make($this->form);
         if ($record !== null && $this->recordFields !== null) {

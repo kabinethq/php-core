@@ -42,6 +42,12 @@ final class Effect implements JsonSerializable
         return new self(['type' => 'download', 'name' => in_array($name, ['', '.', '..'], true) ? 'download' : $name], $contents);
     }
 
+    /** Puts `values` into the record form that ran the action (`Action::form`), unsaved. */
+    public static function fill(array $values): self
+    {
+        return new self(['type' => 'fill', 'values' => (object) $values]);
+    }
+
     /** Hands `name` with `payload` to the frontend's event bus, for custom components; the standard UI ignores it. */
     public static function event(string $name, ?array $payload = null): self
     {

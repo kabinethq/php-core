@@ -11,6 +11,7 @@ use Kabinet\Form\Toggle;
 use Kabinet\Http\Api;
 use Kabinet\Http\HttpError;
 use Kabinet\Http\Request;
+use Kabinet\Http\Response;
 use Kabinet\Kabinet;
 use Kabinet\Ports\Access;
 use Kabinet\Resource;
@@ -30,7 +31,7 @@ final class StandaloneActionTest extends TestCase
         Backend::wrapAccess(fn (Access $access) => new DenyingAccess($access, 'import'));
         $reports = new Reports;
 
-        $this->assertSame(['announce'], array_map(fn (Action $action) => $action->name, $reports->actionsFor($this->user)));
+        $this->assertSame(['announce', 'summarize'], array_map(fn (Action $action) => $action->name, $reports->actionsFor($this->user)));
         $this->expectExceptionObject(new HttpError(403));
         $reports->action('import', [Action::STANDALONE], $this->user);
     }
@@ -48,10 +49,24 @@ final class StandaloneActionTest extends TestCase
         $this->import(['values' => ['file' => ['upload' => 'u1']], 'query' => 'filter[status]=gone']);
     }
 
+    public function test_a_form_action_takes_the_unsaved_values_and_fills_the_form_with_its_own(): void
+    {
+        $this->assertSame(['fills' => true], array_intersect_key((new Reports)->action('summarize', [Action::STANDALONE], $this->user)->schema('reports', $this->user), ['fills' => 0]));
+
+        $response = $this->act('summarize', ['values' => ['name' => 'Q4', 'draft' => 'unsaved']]);
+
+        $this->assertSame(['effect' => ['type' => 'fill', 'values' => ['summary' => 'Q4: unsaved']]], json_decode(json_encode($response->data), true));
+    }
+
     private function import(array $body): void
     {
-        (new Api((new Kabinet)->resource(Reports::class)))
-            ->resourceAction(new Request($this->user, input: $body, content: json_encode($body)), 'reports', 'import');
+        $this->act('import', $body);
+    }
+
+    private function act(string $action, array $body): Response
+    {
+        return (new Api((new Kabinet)->resource(Reports::class)))
+            ->resourceAction(new Request($this->user, input: $body, content: json_encode($body)), 'reports', $action);
     }
 }
 
@@ -81,6 +96,7 @@ final class Reports extends Resource
             Action::standalone('import', fn ($user, $records, array $values) => self::$ran = $values)->ability('import')
                 ->field(FileInput::make('file')->required())->field(Toggle::make('notify')),
             Action::standalone('announce', fn () => null),
+            Action::form('summarize', fn ($user, array $values) => ['summary' => $values['name'].': '.$values['draft']]),
         ];
     }
 }

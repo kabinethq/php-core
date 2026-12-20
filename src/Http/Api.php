@@ -532,7 +532,8 @@ final class Api
 
     private function standalone(Resource $resource, Action $action, object $user, array $input): Response
     {
-        $values = $action->received(self::values($input), $user, 'resources/'.$resource::NAME.'/actions/'.$action->name);
+        // A form action has no fields of its own: it takes the record form's values as they are.
+        $values = $action->fillsForm() ? self::values($input) : $action->received(self::values($input), $user, 'resources/'.$resource::NAME.'/actions/'.$action->name);
         $query = self::query($input);
         // A bad filter or sort is a 422 here, before anything runs.
         $records = $resource->listed($user, $this->kabinet->within($resource, ListQuery::parse($query), $user));

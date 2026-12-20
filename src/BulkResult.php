@@ -17,6 +17,9 @@ final class BulkResult implements JsonSerializable
     /** @var list<array> a bulk action's `{id, reason}`, an import's `{row, errors}` */
     public array $failures = [];
 
+    /** @var array<string, mixed>|null a form action's values for the form (`Action::form`) */
+    public ?array $values = null;
+
     public function __construct(public readonly int $total) {}
 
     /** As `jsonSerialize` wrote it. */
@@ -26,6 +29,7 @@ final class BulkResult implements JsonSerializable
         $result->succeeded = $stored['succeeded'];
         $result->failed = $stored['failed'];
         $result->failures = $stored['failures'];
+        $result->values = $stored['values'] ?? null;
 
         return $result;
     }
@@ -50,6 +54,8 @@ final class BulkResult implements JsonSerializable
 
     public function jsonSerialize(): array
     {
-        return ['total' => $this->total, 'succeeded' => $this->succeeded, 'failed' => $this->failed, 'failures' => $this->failures];
+        $json = ['total' => $this->total, 'succeeded' => $this->succeeded, 'failed' => $this->failed, 'failures' => $this->failures];
+
+        return $this->values === null ? $json : [...$json, 'values' => (object) $this->values];
     }
 }
