@@ -11,7 +11,6 @@ use Kabinet\Form\Toggle;
 use Kabinet\Http\Api;
 use Kabinet\Http\HttpError;
 use Kabinet\Http\Request;
-use Kabinet\Http\UploadedFile;
 use Kabinet\Kabinet;
 use Kabinet\Ports\Access;
 use Kabinet\Resource;
@@ -23,7 +22,7 @@ use Kabinet\Tests\TestCase;
 use Kabinet\Validation\ValidationError;
 use Throwable;
 
-/** A standalone action has no record to check: its ability is checked on the model, and a multipart command reads as JSON does. */
+/** A standalone action has no record to check: its ability is checked on the model, and an upload reaches its handler as a path. */
 final class StandaloneActionTest extends TestCase
 {
     public function test_a_standalone_action_needs_its_ability_on_the_model(): void
@@ -36,23 +35,23 @@ final class StandaloneActionTest extends TestCase
         $reports->action('import', [Action::STANDALONE], $this->user);
     }
 
-    public function test_a_multipart_command_keeps_its_query_and_its_values_types(): void
+    public function test_an_upload_reaches_the_handler_as_its_path_and_the_query_is_read(): void
     {
         Reports::$ran = null;
-        $file = new UploadedFile('data.csv', '/tmp/upload', 10, valid: true);
+        $this->files->uploads = ['u1' => 'kabinet/uploads/u1.csv'];
 
-        $this->import(['file' => $file, 'notify' => 'true']);
-        $this->assertSame(['file' => $file, 'notify' => true], Reports::$ran);
+        $this->import(['values' => ['file' => ['upload' => 'u1'], 'notify' => true]]);
+        $this->assertSame(['file' => 'kabinet/uploads/u1.csv', 'notify' => true], Reports::$ran);
 
         // The list's query is read: a bad filter is refused before anything runs.
         $this->expectException(ValidationError::class);
-        $this->import(['file' => $file, 'query' => 'filter[status]=gone']);
+        $this->import(['values' => ['file' => ['upload' => 'u1']], 'query' => 'filter[status]=gone']);
     }
 
-    private function import(array $parts): void
+    private function import(array $body): void
     {
         (new Api((new Kabinet)->resource(Reports::class)))
-            ->resourceAction(new Request($this->user, input: $parts, multipart: true), 'reports', 'import');
+            ->resourceAction(new Request($this->user, input: $body, content: json_encode($body)), 'reports', 'import');
     }
 }
 

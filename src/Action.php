@@ -9,6 +9,7 @@ use Kabinet\Form\Form;
 use Kabinet\Form\MorphToSelect;
 use Kabinet\Form\RelationshipSelect;
 use Kabinet\Http\HttpError;
+use Kabinet\Http\UploadedFile;
 use LogicException;
 use Throwable;
 
@@ -393,6 +394,18 @@ final class Action
         return $result;
     }
 
+    /** The form's file input `key`, which takes an upload (`POST …/uploads`); null: none. */
+    public function fileInput(string $key): ?FileInput
+    {
+        foreach ($this->form as $field) {
+            if ($field instanceof FileInput && $field->key === $key) {
+                return $field;
+            }
+        }
+
+        return null;
+    }
+
     /** Adds a field to the action's form. */
     public function field(Field $field): self
     {
@@ -461,16 +474,23 @@ final class Action
         return $schema;
     }
 
-    /** `values` that came as text, such as a multipart command's parts, as JSON carries them: through each field's `fromCell`. */
-    public function fromText(array $values): array
+    /**
+     * The values a client sent for the action at `scope` (`resources/products/actions/import`, `pages/tools/actions/mail`),
+     * as its handler and the queue get them: a `FileInput`'s `{ upload }` taken in from this user's uploads for that
+     * field, the values validated (`accept`), and each file then its path on the panel's disk.
+     */
+    public function received(array $values, object $user, string $scope, ?object $record = null): array
     {
         foreach ($this->form as $field) {
-            if (array_key_exists($field->key, $values)) {
-                $values[$field->key] = $field->fromCell($values[$field->key]);
+            $value = $values[$field->key] ?? null;
+            if ($field instanceof FileInput && is_array($value) && array_keys($value) === ['upload'] && is_string($value['upload'])) {
+                $path = Backend::files()->available($value['upload'], $user, $field->intentFor($scope));
+                // Not this user's upload for this field: left as sent, which the field refuses as "must be a file".
+                $values[$field->key] = $path === null ? $value : new UploadedFile(basename($path), $path, 0, valid: true);
             }
         }
 
-        return $values;
+        return array_map(fn (mixed $value) => $value instanceof UploadedFile ? $value->path : $value, $this->accept($values, $user, $record));
     }
 
     /** The form's values the user may write, validated: see `Form::accept`. `record`: the one a record action runs on. */
@@ -602,9 +622,6 @@ final class Action
             // Its options hang off the record's model: only a record action has one.
             $field instanceof RelationshipSelect && ! $field->getRelationship()->isReference() && $this->target !== self::RECORD
                 && throw new LogicException("{$where} action `{$this->name}` field `{$field->key}`: a relationship of the model needs the record of a record action; pick from a resource with `to()`.");
-            // A file goes in a multipart body, which only standalone and page actions are sent as.
-            $field instanceof FileInput && in_array($this->target, [self::RECORD, self::BULK], true)
-                && throw new LogicException("{$where} action `{$this->name}` field `{$field->key}`: a file goes with a standalone action only.");
         }
         Form::make($this->form)->validateDependencies("{$where} action `{$this->name}`");
     }

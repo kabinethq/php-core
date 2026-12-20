@@ -2,6 +2,7 @@
 
 namespace Kabinet\Http;
 
+use Closure;
 use JsonException;
 use Kabinet\Action;
 use Kabinet\Backend;
@@ -162,11 +163,8 @@ final class Api
     public function pageAction(Request $request, string $page, string $action): Response
     {
         $user = $request->user;
-        $page = $this->kabinet->getPage($page, $user);
-        $matching = array_filter($page->actions(), fn (Action $candidate) => $candidate->name === $action);
-        $action = reset($matching) ?: throw new HttpError(404);
-        $action->allows($user) || throw new HttpError(403);
-        $values = $action->accept(self::values(self::command($request, $action)), $user);
+        [$action, $scope] = $this->pageActionFor($page, $action, $user);
+        $values = $action->received(self::values(self::input($request)), $user, $scope);
         try {
             $effect = $action->runOnPage($user, $values);
         } catch (Throwable $failure) {
@@ -386,7 +384,7 @@ final class Api
             self::expect($resource, $record, trashed: false);
             self::expectRunnable($action, $user, $record);
             self::expectVersion($resource, $record, $input);
-            $values = $action->accept(self::values($input), $user, $record);
+            $values = $action->received(self::values($input), $user, 'resources/'.$resource::NAME.'/actions/'.$action->name, $record);
             try {
                 return $action->runOn($resource, $user, $record, $values);
             } catch (Throwable $failure) {
@@ -493,7 +491,7 @@ final class Api
         $user = $request->user;
         $resource = $this->kabinet->get($resource, $user);
         $action = $resource->action($action, [Action::BULK, Action::STANDALONE], $user);
-        $input = self::command($request, $action);
+        $input = self::input($request);
         if ($action->target === Action::STANDALONE) {
             return $this->standalone($resource, $action, $user, $input);
         }
@@ -505,7 +503,7 @@ final class Api
         } else {
             self::expectIds($input);
         }
-        $values = $action->accept(self::values($input), $user);
+        $values = $action->received(self::values($input), $user, 'resources/'.$resource::NAME.'/actions/'.$action->name);
 
         if ($action->isQueued()) {
             $run = $all
@@ -534,7 +532,7 @@ final class Api
 
     private function standalone(Resource $resource, Action $action, object $user, array $input): Response
     {
-        $values = $action->accept(self::values($input), $user);
+        $values = $action->received(self::values($input), $user, 'resources/'.$resource::NAME.'/actions/'.$action->name);
         $query = self::query($input);
         // A bad filter or sort is a 422 here, before anything runs.
         $records = $resource->listed($user, $this->kabinet->within($resource, ListQuery::parse($query), $user));
@@ -718,57 +716,71 @@ final class Api
     }
 
     /**
-     * A file for the file field `field` of a new record, to name in its create (`Files::upload`). Who
-     * may create may upload; a field they can't write takes no file.
+     * `POST …/uploads`: one file (multipart part `file`) and its intent, the other parts: what it is for, which the
+     * server checks as the save or run would. `resource` and `field` (and `record`, for an existing one) — a form's
+     * file field, for who may create or update; `resource`, `action` and `field` — a resource action's `FileInput`,
+     * for who may run it; `page`, `action` and `field` — a page action's. A file field and a `FileInput` answer
+     * `{ upload, name }`: the upload, bound to this user and intent, for the save or run to name. A rich editor
+     * with `attachments` keeps the picture at once and answers `{ url }` for its text.
      */
-    public function uploadNew(Request $request, string $resource, string $field): Response
+    public function upload(Request $request): Response
     {
         $user = $request->user;
-        $resource = $this->kabinet->get($resource, $user);
-        $field = $resource->extendedForm()->for($user)->file($field) ?? throw new HttpError(404);
-        $resource->creatable($user) || throw new HttpError(403);
+        $intent = array_map(fn (mixed $part) => is_scalar($part) && $part !== '' ? (string) $part : null,
+            array_intersect_key($request->input, ['resource' => 1, 'record' => 1, 'action' => 1, 'page' => 1, 'field' => 1]));
+        $key = $intent['field'] ?? throw new HttpError(404);
+        if (isset($intent['action'])) {
+            [$action, $scope] = isset($intent['page'])
+                ? $this->pageActionFor($intent['page'], $intent['action'], $user)
+                : [$this->kabinet->get($intent['resource'] ?? throw new HttpError(404), $user)->action($intent['action'], [Action::RECORD, Action::BULK, Action::STANDALONE], $user),
+                    'resources/'.$intent['resource'].'/actions/'.$intent['action']];
+            $field = $action->fileInput($key) ?? throw new HttpError(404);
+            $file = self::file($request, $field->refusal(...));
 
-        return self::uploaded($request, $field, $resource->newRecord($user));
+            return self::uploaded($user, $file, $field->intentFor($scope), self::fileName($file->name));
+        }
+        $resource = $this->kabinet->get($intent['resource'] ?? throw new HttpError(404), $user);
+        if (isset($intent['record'])) {
+            $record = self::findScoped($resource, $user, $intent['record']);
+            $form = $resource->formOf($record)->for($user);
+            self::expect($resource, $record, trashed: false);
+            self::authorize($resource, $user, 'update', $record);
+        } else {
+            $resource->creatable($user) || throw new HttpError(403);
+            $record = $resource->newRecord($user);
+            $form = $resource->extendedForm()->for($user);
+        }
+        $field = $form->field($key);
+        if ($field instanceof RichEditor) {
+            return self::attached($request, $field, $record);
+        }
+        $field instanceof FileUpload || throw new HttpError(404);
+        $field->isReadonlyFor($user) && throw new HttpError(403);
+        $file = self::file($request, $field->refusal(...));
+
+        return self::uploaded($user, $file, $field->intentFor($record), $field->storedName(self::fileName($file->name)));
     }
 
-    /** A file for the file field `field` of record `id`, to name in its update: as `uploadNew`, for who may update it. */
-    public function upload(Request $request, string $resource, string $id, string $field): Response
+    /** Page `page`'s action `action`, which `user` may run, and its scope for uploads. */
+    private function pageActionFor(string $page, string $action, object $user): array
     {
-        $user = $request->user;
-        $resource = $this->kabinet->get($resource, $user);
-        $record = self::findScoped($resource, $user, $id);
-        $field = $resource->formOf($record)->for($user)->file($field) ?? throw new HttpError(404);
-        self::expect($resource, $record, trashed: false);
-        self::authorize($resource, $user, 'update', $record);
+        $page = $this->kabinet->getPage($page, $user);
+        $matching = array_filter($page->actions(), fn (Action $candidate) => $candidate->name === $action);
+        $action = reset($matching) ?: throw new HttpError(404);
+        $action->allows($user) || throw new HttpError(403);
 
-        return self::uploaded($request, $field, $record);
+        return [$action, 'pages/'.$page::NAME.'/actions/'.$action->name];
     }
 
-    /**
-     * A picture put into the rich editor `field` of a new record (`RichEditor::attachments`): kept on its disk at
-     * once, and its URL returned for the text. Who may create may put one in.
-     */
-    public function attachmentNew(Request $request, string $resource, string $field): Response
+    /** The request's file, which `refusal` takes (a 422 on `file` with its reason otherwise). */
+    private static function file(Request $request, Closure $refusal): UploadedFile
     {
-        $user = $request->user;
-        $resource = $this->kabinet->get($resource, $user);
-        $editor = $resource->extendedForm()->for($user)->field($field);
-        $resource->creatable($user) || throw new HttpError(403);
+        $file = $request->files['file'] ?? null;
+        $file = $file instanceof UploadedFile ? $file : null;
+        $reason = $refusal($file);
+        $reason === null || throw ValidationError::withMessages(['file' => $reason]);
 
-        return self::attached($request, $editor, $resource->newRecord($user));
-    }
-
-    /** A picture for the rich editor `field` of record `id`: as `attachmentNew`, for who may update it. */
-    public function attachment(Request $request, string $resource, string $id, string $field): Response
-    {
-        $user = $request->user;
-        $resource = $this->kabinet->get($resource, $user);
-        $record = self::findScoped($resource, $user, $id);
-        $editor = $resource->formOf($record)->for($user)->field($field);
-        self::expect($resource, $record, trashed: false);
-        self::authorize($resource, $user, 'update', $record);
-
-        return self::attached($request, $editor, $record);
+        return $file;
     }
 
     /** The new record form's field states (`Form::states`), for whoever may create. Writes nothing. */
@@ -807,18 +819,9 @@ final class Api
         return Response::json(['fields' => (object) $states]);
     }
 
-    private static function uploaded(Request $request, FileUpload $field, object $record): Response
+    private static function uploaded(object $user, UploadedFile $file, string $intent, string $name): Response
     {
-        $user = $request->user;
-        $field->isReadonlyFor($user) && throw new HttpError(403);
-        $file = $request->files['file'] ?? null;
-        $file = $file instanceof UploadedFile ? $file : null;
-        $refusal = $field->refusal($file);
-        $refusal === null || throw ValidationError::withMessages(['file' => $refusal]);
-
-        $name = $field->storedName(self::fileName($file->name));
-
-        return Response::json(['upload' => Backend::files()->upload($file, $name, $user, $record, $field->uploadKey()), 'name' => $name], 201);
+        return Response::json(['upload' => Backend::files()->upload($file, $name, $user, $intent), 'name' => $name], 201);
     }
 
     private static function attached(Request $request, ?Field $editor, object $record): Response
@@ -1062,22 +1065,6 @@ final class Api
         $sent instanceof stdClass || throw ValidationError::withMessages(['values' => 'The values must be an object.']);
 
         return $input['values'] ?? [];
-    }
-
-    /**
-     * A command's body: JSON, or multipart form data when its form has a file (`FileInput`). Then every
-     * part but `query` is one of the form's values, and came as text: each goes through its field's
-     * `fromCell`, as an import's cells do, so a toggle's `"true"` is `true` again.
-     */
-    private static function command(Request $request, Action $action): array
-    {
-        if (! $request->multipart) {
-            return self::input($request);
-        }
-        $values = $request->input;
-        unset($values['query']);
-
-        return ['values' => $action->fromText($values), 'query' => $request->input['query'] ?? null];
     }
 
     /** The body as a JSON object: bad JSON is a 400, a body that isn't an object a 422 on `input`. */

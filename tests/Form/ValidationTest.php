@@ -362,7 +362,7 @@ final class ValidationTest extends TestCase
 
     public function test_a_file_field_saves_an_upload_the_user_made(): void
     {
-        $this->files->uploads = ['u1'];
+        $this->files->uploads = ['u1' => 'kabinet/uploads/u1.pdf'];
         $form = Form::make([FileUpload::make('doc')->accept(['.pdf'])]);
 
         $this->assertSame(['doc' => ['upload' => 'u1']], $form->validate(['doc' => ['upload' => 'u1']], (object) ['id' => 1], $this->user));
@@ -382,7 +382,7 @@ final class ValidationTest extends TestCase
 
     public function test_a_file_field_without_a_record_takes_no_upload(): void
     {
-        $this->files->uploads = ['u1'];
+        $this->files->uploads = ['u1' => 'kabinet/uploads/u1.pdf'];
 
         $this->assertErrors(['doc' => [FileUpload::INVALID]], Form::make([FileUpload::make('doc')->accept(['.pdf'])]), ['doc' => ['upload' => 'u1']]);
     }

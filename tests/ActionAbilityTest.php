@@ -8,7 +8,7 @@ use Kabinet\Form\FileInput;
 use Kabinet\Form\KeyValueInput;
 use Kabinet\Form\RelationshipSelect;
 use LogicException;
-use PHPUnit\Framework\TestCase;
+use Kabinet\Validation\ValidationError;
 
 /** Which policy ability an action checks on each record, and which fields its form may hold. */
 final class ActionAbilityTest extends TestCase
@@ -41,19 +41,14 @@ final class ActionAbilityTest extends TestCase
         Action::bulk('a', fn () => null)->field($field())->validate('Resource `x`');
     }
 
-    public function test_a_file_goes_with_a_standalone_action_only(): void
+    public function test_an_upload_turns_into_its_path_and_anything_else_is_refused(): void
     {
-        Action::standalone('a', fn () => null)->field(FileInput::make('file'))->validate('Resource `x`');
+        $this->files->uploads = ['u1' => 'kabinet/uploads/u1.csv'];
+        $action = Action::record('a', fn () => null)->field(FileInput::make('file'));
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Resource `x` action `a` field `file`: a file goes with a standalone action only.');
-        Action::record('a', fn () => null)->field(FileInput::make('file'))->validate('Resource `x`');
-    }
+        $this->assertSame(['file' => 'kabinet/uploads/u1.csv'], $action->received(['file' => ['upload' => 'u1']], (object) ['id' => 1], 'resources/x/actions/a'));
 
-    public function test_multipart_text_turns_back_into_lists_and_pairs(): void
-    {
-        $action = Action::standalone('a', fn () => null)->field(KeyValueInput::make('meta'))->field(CheckboxList::make('tags'));
-
-        $this->assertSame(['meta' => ['a' => '1'], 'tags' => ['x', 'y']], $action->fromText(['meta' => '{"a":"1"}', 'tags' => '["x","y"]']));
+        $this->expectException(ValidationError::class);
+        $action->received(['file' => ['upload' => 'u2']], (object) ['id' => 1], 'resources/x/actions/a');
     }
 }

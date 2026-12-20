@@ -13,11 +13,14 @@ interface Files
     /** The files of disk `disk` (null: the panel's), with the same uploads. */
     public function on(?string $disk): self;
 
-    /** Keeps `file` as `name` for `field` of `record` (a new one too) and `user`, until a save takes it. Returns its id. */
-    public function upload(UploadedFile $file, string $name, object $user, object $record, string $field): string;
+    /**
+     * Keeps `file` as `name` for `user` and `intent` (what it is for: a field of a record, of a new one, of an
+     * action's form; the core's opaque string), until a save takes it or it is pruned. Returns its id.
+     */
+    public function upload(UploadedFile $file, string $name, object $user, string $intent): string;
 
-    /** Whether `id` is an untaken upload of `user` for `field` of `record`; locked until the transaction ends. */
-    public function available(string $id, object $user, object $record, string $field): bool;
+    /** The path of `id` if it is an untaken upload of `user` for `intent`, or null; locked until the transaction ends. */
+    public function available(string $id, object $user, string $intent): ?string;
 
     /**
      * Takes an upload `available` vouched for, onto this disk, and returns its file's path there, now the caller's

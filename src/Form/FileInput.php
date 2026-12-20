@@ -2,12 +2,14 @@
 
 namespace Kabinet\Form;
 
+use Kabinet\Backend;
 use Kabinet\Http\UploadedFile;
 use Kabinet\Validation\Rule;
 
 /**
- * A file the user uploads, for an action's form: its command goes as multipart form data. A queued
- * action gets the file kept on the panel's disk, as its path there (`Queue::standalone`).
+ * A file the user uploads, for an action's form. The client uploads it first (`POST …/uploads`, the action's
+ * field as the intent) and sends `{ upload }`; the handler gets the file's path on the panel's disk, queued or not.
+ * An upload nobody ran is pruned with the others.
  */
 class FileInput extends Field
 {
@@ -15,6 +17,30 @@ class FileInput extends Field
 
     /** The largest file it takes (`maxSize`); the protocol has no prop for it, so only the server checks. */
     private int $maxSize = FileUpload::MAX_SIZE;
+
+    /** What an upload for this field of the action at `scope` (`resources/products/actions/import`) is bound to. */
+    public function intentFor(string $scope): string
+    {
+        return sha1(json_encode([$scope, $this->key, $this->props, $this->maxSize]));
+    }
+
+    /** Why the upload endpoint refuses `file` for this field, the first reason only; null when it takes it. */
+    public function refusal(?UploadedFile $file): ?string
+    {
+        $t = Backend::translator();
+        if ($file === null || ! $file->valid) {
+            return $t->translate('The file field is required.');
+        }
+        $accept = $this->props['accept'] ?? [];
+        if ($accept !== [] && ! in_array('.'.strtolower($file->extension()), array_map(fn (string $type) => '.'.ltrim(strtolower($type), '.'), $accept), true)) {
+            return $t->translate('The file must be a file of type: :values.', ['values' => implode(', ', $accept)]);
+        }
+        if ($file->size > $this->maxSize) {
+            return $t->translate('The file must not be greater than :max kilobytes.', ['max' => intdiv($this->maxSize, 1024)]);
+        }
+
+        return null;
+    }
 
     /** The largest file it takes, in bytes; 10 MB by default. */
     public function maxSize(int $bytes): static

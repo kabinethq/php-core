@@ -10,8 +10,11 @@ use Kabinet\Ports\Files;
 /** A disk in memory: the uploads waiting for a save, and what was written. */
 final class FakeFiles implements Files
 {
-    /** @var list<string> ids of uploads `available` vouches for, whoever and whatever asks */
+    /** @var array<string, string> paths of the uploads `available` vouches for, by id, whoever asks for whatever intent */
     public array $uploads = [];
+
+    /** @var list<array{string, string}> what `upload` kept: its name and intent */
+    public array $uploaded = [];
 
     /** @var array<string, string> contents by path, as `put` left them */
     public array $written = [];
@@ -27,9 +30,9 @@ final class FakeFiles implements Files
         return $on;
     }
 
-    public function available(string $id, object $user, object $record, string $field): bool
+    public function available(string $id, object $user, string $intent): ?string
     {
-        return in_array($id, $this->uploads, true);
+        return $this->uploads[$id] ?? null;
     }
 
     public function put(string $path, string $contents): void
@@ -37,9 +40,11 @@ final class FakeFiles implements Files
         $this->written[$path] = $contents;
     }
 
-    public function upload(UploadedFile $file, string $name, object $user, object $record, string $field): string
+    public function upload(UploadedFile $file, string $name, object $user, string $intent): string
     {
-        throw new BadMethodCallException(__METHOD__);
+        $this->uploaded[] = [$name, $intent];
+
+        return 'u'.count($this->uploaded);
     }
 
     public function take(string $id, ?string $directory = null): string

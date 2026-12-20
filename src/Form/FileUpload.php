@@ -231,12 +231,14 @@ class FileUpload extends Field
     }
 
     /**
-     * What an upload is bound to: the field's key and its settings, so a file checked against one
-     * field's `accept` and `maxSize` can't be saved into another field of the same key that allows less.
+     * What an upload for this field of `record` (a new one: any new one) is bound to: the record and the field's
+     * key and settings, so a file checked against one field's `accept` and `maxSize` can't go into another.
      */
-    public function uploadKey(): string
+    public function intentFor(object $record): string
     {
-        return $this->key.'#'.substr(md5(json_encode($this->props)), 0, 12);
+        $records = Backend::records();
+
+        return sha1(json_encode([$record::class, $records->exists($record) ? $records->key($record) : null, $this->key, $this->props]));
     }
 
     private function isUpload(?object $record, object $user): Rule
@@ -247,7 +249,7 @@ class FileUpload extends Field
             }
             $id = is_array($value) && array_keys($value) === ['upload'] && is_string($value['upload']) ? $value['upload'] : null;
 
-            return $record === null || $id === null || ! Backend::files()->available($id, $user, $record, $this->uploadKey()) ? self::INVALID : null;
+            return $record === null || $id === null || Backend::files()->available($id, $user, $this->intentFor($record)) === null ? self::INVALID : null;
         });
     }
 
