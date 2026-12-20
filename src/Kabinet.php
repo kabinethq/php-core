@@ -24,8 +24,8 @@ final class Kabinet
     private array $metrics = [];
 
     /**
-     * @var array<string, array<string, array{resource: string, links: bool, foreign_key: ?string}>> the to-many
-     * relations the resources' view and edit pages list (`Block::relation`), by resource and relation name
+     * @var array<string, array<string, array{resource: string, links: bool, foreign_key: ?string, keys: list<string>, pivot: ?Form\Form}>> the
+     * to-many relations the resources' view and edit pages list (`Block::relation`), by resource and relation name
      */
     private array $relations = [];
 
@@ -580,7 +580,32 @@ final class Kabinet
         $this->relations[$owner::NAME][$name] = [
             'resource' => $block['resource'], 'links' => $many['links'], 'foreign_key' => $many['foreign_key'],
             'keys' => $many['keys'] ?? array_filter([$many['foreign_key']]),
+            'pivot' => $this->pivotForm($block, $many, $fail),
         ];
+    }
+
+    /**
+     * A many-to-many relation manager's link fields (`Block::relation(pivot: …)`), as a form, or null without any.
+     * They write the link's own columns, so they pick no other records and take no files: those are a record's.
+     */
+    private function pivotForm(array $block, array $many, Closure $fail): ?Form\Form
+    {
+        $fields = $block['relation']['pivot'] ?? [];
+        if ($fields === []) {
+            return null;
+        }
+        $name = $block['relation']['name'];
+        $many['links'] || $fail("`pivot` belongs to a many-to-many relation, and `{$name}` owns its records");
+        ($many['pivot'] ?? false) || $fail("relation `{$name}`'s links keep no values of their own (pivot columns) in this backend");
+        foreach ($fields as $field) {
+            $field instanceof Form\Field || $fail('`pivot` lists form fields');
+            $picks = $field instanceof Form\RelationshipSelect || $field instanceof Form\MorphToSelect || $field instanceof Form\FileUpload || $field instanceof Form\FileInput;
+            $picks && $fail("pivot field `{$field->key}` picks records or files, which a link doesn't hold; use a `Select` with options");
+        }
+        $form = Form\Form::make($fields);
+        $form->validateDependencies("Relation `{$name}` pivot");
+
+        return $form;
     }
 
     /**
@@ -603,7 +628,7 @@ final class Kabinet
     /**
      * Resource `name` (if `user` may view it) and how its pages list `relation`; 404 when they don't.
      *
-     * @return array{Resource, array{resource: string, links: bool, foreign_key: ?string}}
+     * @return array{Resource, array{resource: string, links: bool, foreign_key: ?string, pivot: ?Form\Form}}
      */
     public function relationOf(string $name, string $relation, object $user): array
     {
@@ -789,6 +814,12 @@ final class Kabinet
         if (isset($block['relation'])) {
             $link = $this->relations[$owner::NAME][$block['relation']['name']];
             $block['relation'] += array_filter(['kind' => $link['links'] ? 'many_to_many' : 'has_many', 'foreign_key' => $link['foreign_key']]);
+            $pivot = $link['pivot']?->for($user)->schema($block['resource']) ?? [];
+            if ($pivot === []) {
+                unset($block['relation']['pivot']);
+            } else {
+                $block['relation']['pivot'] = $pivot;
+            }
             // Every row is the page record's: the columns that only say so are noise.
             $columns = $resource->extendedTable()->columnKeys();
             if (! isset($block['columns']) && array_intersect($columns, $link['keys']) !== []) {

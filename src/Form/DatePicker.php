@@ -7,6 +7,8 @@ use Kabinet\Dates;
 /** A day without a time (`Day`): stored as `YYYY-MM-DD`, never shifted by a time zone. */
 class DatePicker extends Field
 {
+    use DateLimits;
+
     protected const EXPECTS = 'a date (YYYY-MM-DD)';
 
     public function present(mixed $value): mixed

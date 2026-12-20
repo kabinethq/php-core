@@ -7,6 +7,8 @@ use Kabinet\Dates;
 /** A moment (`Moment`): UTC in the protocol, the app's time zone in the database. */
 class DateTimePicker extends Field
 {
+    use DateLimits;
+
     protected const EXPECTS = 'a date and time (ISO 8601 in UTC)';
 
     /** Shown and entered in this IANA zone for every user, over the panel's (`Backend::timezone`). */

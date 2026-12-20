@@ -59,6 +59,9 @@ abstract class Field
     /** @var (Closure(object): mixed)|null the default by user (`default` with a closure) */
     private ?Closure $defaultFor = null;
 
+    /** @var array{string, Closure(): string}|null */
+    private ?array $hint = null;
+
     final public function __construct(public readonly string $key) {}
 
     /** Labelled from its key until `label()` says otherwise (`Label::from`). */
@@ -76,6 +79,25 @@ abstract class Field
     public function helperText(string $text): static
     {
         return $this->prop('helper_text', $text);
+    }
+
+    /**
+     * A "?" by the field that opens `title` with the HTML `html` gives, such as a template the app's managers edit:
+     * worked out each time the form is sent (`props.hint`), shown as a document of its own that runs no script.
+     *
+     * @param  Closure(): string  $html
+     */
+    public function hint(string $title, Closure $html): static
+    {
+        $this->hint = [$title, $html];
+
+        return $this;
+    }
+
+    /** @return array{title: string, html: string}|null */
+    public function hintOf(): ?array
+    {
+        return $this->hint === null ? null : ['title' => $this->hint[0], 'html' => ($this->hint[1])()];
     }
 
     /** Takes the form's whole width (`props.full_width`), not the column the other fields share: a rich text editor. */
@@ -144,6 +166,21 @@ abstract class Field
         }
 
         return Backend::translator()->translate('The :attribute has already been taken.', ['attribute' => $this->labelText()]);
+    }
+
+    /** @return list<string> the other fields whose values bound this one's (a date's `minDate` / `maxDate`) */
+    public function limitFields(): array
+    {
+        return [];
+    }
+
+    /**
+     * The message when `value`, null or of the field's type, is past a bound that may read other fields'
+     * `values` (a date's `minDate`), or null.
+     */
+    public function limitError(mixed $value, array $values): ?string
+    {
+        return null;
     }
 
     /**

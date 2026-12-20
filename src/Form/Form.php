@@ -151,6 +151,9 @@ final class Form
             if ($this->isReadonly($field)) {
                 $schema['props']['editable'] = false;
             }
+            if (($hint = $field->hintOf()) !== null) {
+                $schema['props']['hint'] = $hint;
+            }
 
             return $schema;
         }, $this->fields);
@@ -343,6 +346,9 @@ final class Form
             $graph[$field->key] = $field->reads();
             foreach (array_diff($field->uniqueWhere(), $keys) as $unknown) {
                 throw new LogicException("{$where} field `{$field->key}`: no field `{$unknown}` for `unique`'s `where`.");
+            }
+            foreach (array_diff($field->limitFields(), $keys) as $unknown) {
+                throw new LogicException("{$where} field `{$field->key}`: no field `{$unknown}` to bound its dates.");
             }
         }
         Dependencies::validate($graph, $where, 'field');
@@ -573,7 +579,7 @@ final class Form
             if (isset($errors[$field->key]) || ! array_key_exists($field->key, $data) || ! $own($field)) {
                 continue;
             }
-            $message = $field->typeError($data[$field->key], $record, $nullable[$field->key] ?? false);
+            $message = $field->typeError($data[$field->key], $record, $nullable[$field->key] ?? false) ?? $field->limitError($data[$field->key], $values);
             if ($message !== null) {
                 $errors[$field->key] = [$message];
             }

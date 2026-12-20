@@ -72,11 +72,14 @@ final class Block
     /**
      * A relation manager: `resource`'s records in the page record's to-many `relation` — a model's
      * has-many (or morph-many), or many-to-many with attach and detach. Only on a resource's view and
-     * edit pages; the relation's model is `resource`'s.
+     * edit pages; the relation's model is `resource`'s. `pivot`: a many-to-many link's own values (the pivot
+     * table's columns), as form fields: asked when attaching, shown as columns, edited per row.
+     *
+     * @param  list<Form\Field>|null  $pivot
      */
-    public static function relation(string $relation, string $resource, ?array $filters = null, ?array $actions = null, ?string $formMode = null, ?string $viewMode = null, ?array $columns = null, string|false|null $heading = null, ?int $perPage = null): array
+    public static function relation(string $relation, string $resource, ?array $filters = null, ?array $actions = null, ?string $formMode = null, ?string $viewMode = null, ?array $columns = null, string|false|null $heading = null, ?int $perPage = null, ?array $pivot = null): array
     {
-        return [...self::table($resource, $filters, $actions, formMode: $formMode, viewMode: $viewMode, columns: $columns, heading: $heading, perPage: $perPage), 'relation' => ['name' => $relation]];
+        return [...self::table($resource, $filters, $actions, formMode: $formMode, viewMode: $viewMode, columns: $columns, heading: $heading, perPage: $perPage), 'relation' => self::omitNull(['name' => $relation, 'pivot' => $pivot])];
     }
 
     /** A detail's link: the key of the row selected in table `block` goes into its `filter[filter]`. */

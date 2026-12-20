@@ -107,7 +107,7 @@ class Repeater extends Field
         foreach ($rows as $index => $row) {
             $rowErrors = Validator::errors($row, $rules, $labels, $nullable);
             foreach ($this->fields as $field) {
-                $message = isset($rowErrors[$field->key]) || ! array_key_exists($field->key, $row) ? null : $field->typeError($row[$field->key], null, true);
+                $message = isset($rowErrors[$field->key]) || ! array_key_exists($field->key, $row) ? null : $field->typeError($row[$field->key], null, true) ?? $field->limitError($row[$field->key], $row);
                 if ($message !== null) {
                     $rowErrors[$field->key] = [$message];
                 }

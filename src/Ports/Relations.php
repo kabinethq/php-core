@@ -15,9 +15,10 @@ interface Relations
      * the related model; whether it links existing records (many-to-many) or owns them (has-many, morph-many);
      * for has-many, the related model's attribute holding the owner's key; and optionally `keys`, the related model's
      * attributes that only say whose record it is (a morph's type and id), which a relation manager leaves out of its
-     * columns; without it, the foreign key.
+     * columns; without it, the foreign key. `pivot`: true when a many-to-many relation's links hold values of their own
+     * (a pivot table's columns, `Block::relation(pivot: …)`); absent or false when they can't.
      *
-     * @return array{model: class-string, links: bool, foreign_key: ?string, keys?: list<string>}|null
+     * @return array{model: class-string, links: bool, foreign_key: ?string, keys?: list<string>, pivot?: bool}|null
      */
     public function many(string $model, string $relation): ?array;
 
@@ -39,11 +40,30 @@ interface Relations
     public function joining(object $parent, string $relation): array;
 
     /**
-     * Links `records` to `parent` in a many-to-many relation; one already linked stays as it is.
+     * Links `records` to `parent` in a many-to-many relation, each link with the `pivot` values (by pivot column); one
+     * already linked stays as it is.
      *
      * @param  list<object>  $records
+     * @param  array<string, mixed>  $pivot
      */
-    public function attach(object $parent, string $relation, array $records): void;
+    public function attach(object $parent, string $relation, array $records, array $pivot = []): void;
+
+    /**
+     * Sets the `values` (by pivot column) of the link between `parent` and `record` in a many-to-many relation
+     * whose links hold values (`many`'s `pivot`).
+     *
+     * @param  array<string, mixed>  $values
+     */
+    public function updatePivot(object $parent, string $relation, object $record, array $values): void;
+
+    /**
+     * The pivot `columns` of the links between `parent` and each of `records`, in their order: null for one not linked.
+     *
+     * @param  list<object>  $records
+     * @param  list<string>  $columns
+     * @return list<array<string, mixed>|null>
+     */
+    public function pivots(object $parent, string $relation, array $records, array $columns): array;
 
     /** @param  list<object>  $records */
     public function detach(object $parent, string $relation, array $records): void;

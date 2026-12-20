@@ -23,6 +23,9 @@ trait Presentation
 
     private bool $newTab = true;
 
+    /** @var (Closure(object): list<array{label: string, url: string}>)|null */
+    private ?Closure $links = null;
+
     /** Null: a text links to the related record by itself (`linksItself`); false: never. */
     private RecordLink|false|null $link = null;
 
@@ -88,8 +91,8 @@ trait Presentation
 
     /**
      * Makes the value a link to what `url` gives for the record, in a new tab unless `newTab` is false, such as
-     * `fn (Client $client) => "mailto:{$client->email}"`: an `http(s)`, `mailto:` or `tel:` address, or one on
-     * this site (`/…`). Null: no link for that record.
+     * `fn (Client $client) => "mailto:{$client->email}"`: an `http(s)`, `mailto:`, `tel:` or `viber:` address, or
+     * one on this site (`/…`). Null: no link for that record.
      *
      * @param  Closure(object): ?string  $url  takes the record
      */
@@ -101,17 +104,40 @@ trait Presentation
         return $this;
     }
 
-    /** The link for `record` (`url`), as the client gets it, or null. */
+    /**
+     * Links shown after the value, each with its label, such as a phone's
+     * `fn (Client $client) => [['label' => 'Viber', 'url' => "viber://chat?number={$client->phone}"], …]`: addresses as
+     * `url` takes, opened as `url`'s `newTab` says (a new tab by default). An empty list: none for that record.
+     *
+     * @param  Closure(object): list<array{label: string, url: string}>  $links  takes the record
+     */
+    public function links(Closure $links): static
+    {
+        $this->links = $links;
+
+        return $this;
+    }
+
+    /** The links for `record` (`url`, `links`), as the client gets them, or null. */
     public function urlOf(object $record): ?array
     {
         $url = $this->url === null ? null : ($this->url)($record);
-        if ($url === null) {
+        $links = $this->links === null ? [] : ($this->links)($record);
+        if ($url === null && $links === []) {
             return null;
         }
-        preg_match('~^(https?://|mailto:|tel:|/(?!/))~i', $url)
-            || throw new \LogicException("`{$this->key}`: a link is an http(s), mailto: or tel: address or one on this site, not \"{$url}\".");
+        $links = array_map(fn (array $link) => ['label' => (string) $link['label'], 'url' => $this->address($link['url'])], $links);
 
-        return ['url' => $url, 'new_tab' => $this->newTab];
+        return array_filter(['url' => $url === null ? null : $this->address($url), 'new_tab' => $this->newTab, 'links' => $links ?: null],
+            fn ($value) => $value !== null);
+    }
+
+    private function address(string $url): string
+    {
+        preg_match('~^(https?://|mailto:|tel:|viber:|/(?!/))~i', $url)
+            || throw new \LogicException("`{$this->key}`: a link is an http(s), mailto:, tel: or viber: address or one on this site, not \"{$url}\".");
+
+        return $url;
     }
 
     /**

@@ -231,11 +231,16 @@ final class Api
         // Without pages, the one page holds every row.
         $perPage = $table->pageSize($list) ?? max($total, 1);
 
+        $pivots = $this->pivotsOf($list, $page->records, $user);
+
         return Response::json([
             'data' => array_map(
-                fn (object $record, array $row) => $keyed ? self::listed($resource, $user, $record, $row, $table) : [...$row, 'values' => (object) $row['values']],
+                fn (object $record, array $row, ?array $pivot) => $keyed
+                    ? [...self::listed($resource, $user, $record, $row, $table), ...($pivot === null ? [] : ['pivot' => (object) $pivot])]
+                    : [...$row, 'values' => (object) $row['values']],
                 $page->records,
                 $rows,
+                $pivots,
             ),
             'meta' => [
                 'page' => $table->isPaginated() ? $list->page : 1,
@@ -247,6 +252,28 @@ final class Api
             // An object even when empty: the protocol's `summaries` is a map.
             'summaries' => (object) $page->summaries,
         ]);
+    }
+
+    /**
+     * A many-to-many relation manager's rows' link values (`Block::relation(pivot: …)`), as its pivot fields show them
+     * to `user`, one per record; nulls for any other list.
+     *
+     * @param  list<object>  $records
+     * @return list<?array<string, mixed>>
+     */
+    private function pivotsOf(ListQuery $list, array $records, object $user): array
+    {
+        $pivot = $list->parent === null ? null : $this->kabinet->relationOf($list->via['resource'], $list->relation, $user)[1]['pivot'];
+        if ($pivot === null || $records === []) {
+            return array_fill(0, count($records), null);
+        }
+        $shown = $pivot->for($user);
+        $keys = array_map(fn (Field $field) => $field->key, $pivot->fields());
+
+        return array_map(
+            fn (?array $values) => $shown->valuesOf($values ?? []),
+            Backend::relations()->pivots($list->parent, $list->relation, $records, $keys),
+        );
     }
 
     public function show(Request $request, string $resource, string $id): Response
@@ -498,7 +525,10 @@ final class Api
         return self::optionsList($data, $listed->total !== null && $page * $per < $listed->total);
     }
 
-    /** `POST …/relations/{relation}/attach`: links `ids` to the record; one already linked stays so. */
+    /**
+     * `POST …/relations/{relation}/attach`: links `ids` to the record; one already linked stays so. With pivot fields
+     * (`Block::relation(pivot: …)`), every new link gets `values`, checked as an action's form checks its values.
+     */
     public function attach(Request $request, string $resource, string $id, string $relation): Response
     {
         return $this->link($request, $resource, $id, $relation, attach: true);
@@ -516,7 +546,7 @@ final class Api
         $input = self::input($request);
         self::expectIds($input);
         Backend::records()->transaction(function () use ($user, $resource, $id, $relation, $attach, $input) {
-            [$record, $related] = $this->linking($user, $resource, $id, $relation, lock: true);
+            [$record, $related, $pivot] = $this->linking($user, $resource, $id, $relation, lock: true);
             $records = [];
             $errors = [];
             foreach ($input['ids'] as $index => $key) {
@@ -525,7 +555,29 @@ final class Api
                 $found === null ? $errors["ids.{$index}"] = ['The selected record is invalid.'] : $records[] = $found;
             }
             $errors === [] || throw new ValidationError($errors);
-            $attach ? Backend::relations()->attach($record, $relation, $records) : Backend::relations()->detach($record, $relation, $records);
+            $attach
+                ? Backend::relations()->attach($record, $relation, $records, $pivot?->for($user)->accept(self::values($input), $user) ?? [])
+                : Backend::relations()->detach($record, $relation, $records);
+        });
+
+        return Response::empty();
+    }
+
+    /**
+     * `PATCH …/relations/{relation}/links/{related}`: the `values` of the record's link to `related`, as its pivot
+     * fields check them; 404 when the relation's links have none or `related` isn't linked.
+     */
+    public function updateLink(Request $request, string $resource, string $id, string $relation, string $related): Response
+    {
+        $user = $request->user;
+        $values = self::values(self::input($request));
+        Backend::records()->transaction(function () use ($user, $resource, $id, $relation, $related, $values) {
+            [$record, $listing, $pivot] = $this->linking($user, $resource, $id, $relation, lock: true);
+            $pivot === null && throw new HttpError(404);
+            $linked = $listing->find($user, $related) ?? throw new HttpError(404);
+            $keys = array_map(fn (Field $field) => $field->key, $pivot->fields());
+            Backend::relations()->pivots($record, $relation, [$linked], $keys)[0] ?? throw new HttpError(404);
+            Backend::relations()->updatePivot($record, $relation, $linked, $pivot->for($user)->accept($values, $user));
         });
 
         return Response::empty();
@@ -535,7 +587,7 @@ final class Api
      * The record `id` of `resource`, whose pages list its many-to-many `relation`, and the resource listing
      * that relation: linking changes the record, so `user` must be allowed to update it.
      *
-     * @return array{object, Resource}
+     * @return array{object, Resource, ?Form}
      */
     private function linking(object $user, string $resource, string $id, string $relation, bool $lock = false): array
     {
@@ -546,7 +598,7 @@ final class Api
         self::expect($parent, $record, trashed: false);
         self::authorize($parent, $user, 'update', $record);
 
-        return [$record, $related];
+        return [$record, $related, $link['pivot']];
     }
 
     /** The 202 of a queued action: the run the client polls (the adapter serves `…/runs/{run}`). */

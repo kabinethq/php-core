@@ -22,6 +22,12 @@ class Toggle extends Field
         };
     }
 
+    /** A column without a boolean cast, such as a pivot table's, reads `1` / `0`: the client gets a boolean all the same. */
+    public function present(mixed $value): mixed
+    {
+        return is_int($value) || $value === '0' || $value === '1' ? (bool) $value : $value;
+    }
+
     /** Only JSON booleans, not 1, "0" or "1". */
     protected function accepts(mixed $value, ?object $record): bool
     {
