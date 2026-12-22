@@ -56,7 +56,11 @@ final class Api
     public const BULK_LIMIT = 1000;
 
 
-    public function __construct(private readonly Kabinet $kabinet) {}
+    public function __construct(private readonly Kabinet $kabinet)
+    {
+        // Again only after a later registration, such as a plugin's resource added once the app had validated.
+        $kabinet->validate();
+    }
 
     public function bootstrap(Request $request): Response
     {

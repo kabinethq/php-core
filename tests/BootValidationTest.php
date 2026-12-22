@@ -372,6 +372,25 @@ final class BootValidationTest extends TestCase
         (new Kabinet)->resource($resource::class);
     }
 
+    public function test_a_registration_after_validate_is_checked_on_the_next_one(): void
+    {
+        $page = new class extends Page
+        {
+            public const NAME = 'custom';
+
+            public function layout(): array
+            {
+                return [Block::table('orders')];
+            }
+        };
+        $kabinet = (new Kabinet)->resource(Products::class)->validate();
+        $kabinet->page($page::class);
+
+        $this->expectBlockError('no resource `orders` in the panel');
+
+        $kabinet->validate();
+    }
+
     private function expectBlockError(string $why): void
     {
         $this->expectException(LogicException::class);

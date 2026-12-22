@@ -29,6 +29,9 @@ final class Kabinet
      */
     private array $relations = [];
 
+    /** Whether `validate` has seen every registration: a plugin may add a resource after the app's own call. */
+    private bool $validated = false;
+
     /** @var array<string, Closure(Request, string, string): Response> what plugins serve under a record (`recordRoute`), by name */
     private array $recordRoutes = [];
 
@@ -178,6 +181,7 @@ final class Kabinet
             throw new LogicException("Resource `{$resource}`: VIEW_MODE `".$resource::VIEW_MODE.'` is not `page`, `modal` or `drawer`.');
         }
         $this->resources[$resource::NAME] = $registered = new $resource;
+        $this->validated = false;
         $resource::MODEL === '' || Scope::show($resource::MODEL);
         Scope::register($registered);
         $registered->extendWith($this->extensionOf($resource));
@@ -204,6 +208,7 @@ final class Kabinet
     public function extend(string $resource, Closure $add): self
     {
         $this->extensionOf($resource)->addBy($add);
+        $this->validated = false;
 
         return $this;
     }
@@ -218,6 +223,7 @@ final class Kabinet
     {
         self::checkName('Page', $page, $page::NAME, $this->pages);
         $this->pages[$page::NAME] = new $page;
+        $this->validated = false;
 
         return $this;
     }
@@ -483,10 +489,16 @@ final class Kabinet
      * Checks every tree, of custom pages and of resources' `pages`, against the registered resources,
      * every resource's field and filter dependencies (`depends_on`, `visible_when`, a column's
      * `filter` and `edit`) and its infolist's keys: a mistake in one is the developer's bug, so it fails the boot,
-     * not a request. Call it once, after the last registration (a page may name a resource registered after it).
+     * not a request. Call it after the app's registrations; the API calls it again only if something was
+     * registered since (a plugin's resource), so a page may name a resource registered after it.
      */
     public function validate(): self
     {
+        if ($this->validated) {
+            return $this;
+        }
+        // Built anew: a second run must not list a relation's pages twice.
+        $this->relations = [];
         foreach ($this->pages as $name => $page) {
             $this->validateTree($page->layout(), "Page `{$name}`", []);
             foreach ($page->actions() as $action) {
@@ -528,6 +540,7 @@ final class Kabinet
                 $this->validateTree($blocks, "Resource `{$name}` page `{$screen}`", $allowed, $resource, $resource->recordPagesByName()[$screen] ?? null);
             }
         }
+        $this->validated = true;
 
         return $this;
     }
